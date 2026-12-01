@@ -88,7 +88,19 @@ export const homepageContent = z
           .max(2),
       })
       .strict(),
-    flash: row,
+    flash: row.extend({
+      // Optional deal deadline that drives the storefront countdown. Null or
+      // missing hides the timer, so older published documents keep working.
+      endsAt: z
+        .string()
+        .max(40)
+        .refine(
+          (value) => !Number.isNaN(Date.parse(value)),
+          "Use an ISO date-time, for example 2026-12-31T23:59:00.000Z",
+        )
+        .nullable()
+        .optional(),
+    }),
     banners: z
       .object({ enabled: z.boolean(), items: z.array(card).max(6) })
       .strict(),

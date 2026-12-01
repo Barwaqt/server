@@ -45,6 +45,26 @@ export function normalizeProduct(p) {
       : {}),
   };
 }
+// Card ratings come from approved reviews. Aggregating once per page keeps the
+// product list cheap instead of loading every review for every card.
+async function reviewStats(productIds) {
+  if (!productIds.length) return new Map();
+  const rows = await db.review.groupBy({
+    by: ["productId"],
+    where: { productId: { in: productIds } },
+    _avg: { rating: true },
+    _count: { _all: true },
+  });
+  return new Map(
+    rows.map((row) => [
+      row.productId,
+      {
+        rating: Math.round((row._avg.rating ?? 0) * 10) / 10,
+        reviewCount: row._count._all,
+      },
+    ]),
+  );
+}
 const variantInclude = { variants: { orderBy: { createdAt: "asc" } } };
 function assertVariantNames(variants) {
   const names = variants.map((variant) => variant.name.trim().toLowerCase());
@@ -261,8 +281,14 @@ export async function products(q) {
     }),
     db.product.count({ where }),
   ]);
+  const stats = await reviewStats(items.map((item) => item.id));
   return {
-    items: items.map(normalizeProduct),
+    items: items.map((item) =>
+      normalizeProduct({
+        ...item,
+        ...(stats.get(item.id) ?? { rating: 0, reviewCount: 0 }),
+      }),
+    ),
     total,
     page: q.page,
     limit: q.limit,
@@ -294,11 +320,24 @@ export async function product(identifier) {
         orderBy: { createdAt: "desc" },
         select: { rating: true, comment: true, createdAt: true },
       },
+      _count: { select: { reviews: true } },
       ...variantInclude,
     },
   });
   assert(result, 404, "Product not found");
-  return normalizeProduct(result);
+  const { _count, ...rest } = result;
+  const reviews = rest.reviews ?? [];
+  return normalizeProduct({
+    ...rest,
+    rating: reviews.length
+      ? Math.round(
+          (reviews.reduce((sum, review) => sum + review.rating, 0) /
+            reviews.length) *
+            10,
+        ) / 10
+      : 0,
+    reviewCount: _count?.reviews ?? reviews.length,
+  });
 }
 export async function vendorProducts(user, q) {
   const items = await db.product.findMany({

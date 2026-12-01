@@ -153,7 +153,8 @@
     "description": "Featured savings from across our collections",
     "categorySlug": "deals",
     "linkLabel": "Shop all deals →",
-    "productIds": []
+    "productIds": [],
+    "endsAt": null
   },
   "banners": {
     "enabled": true,

@@ -468,14 +468,15 @@ Both required. currentPassword max 72; newPassword 12–72. Revokes all sessions
 
 **Success:** 200; `data: {content, version, updatedAt}`. `version` is a positive integer that increments on every publish; `updatedAt` is the server publish time. Returns 503 when the homepage row is missing (apply migrations and publish homepage content).
 
-`content` is the complete homepage document. All nested objects are strict; unknown fields are rejected when publishing. `href` is always an internal path beginning `/` (never `//`, and without backslashes, spaces or control characters). `image` is an HTTPS URL or an internal path.
+`content` is the complete homepage document. All nested objects are strict; unknown fields are rejected when publishing. `flash.endsAt` accepts an ISO date-time or null; the storefront shows the countdown only while that time is in the future. `href` is always an internal path beginning `/` (never `//`, and without backslashes, spaces or control characters). `image` is an HTTPS URL or an internal path.
 
 | Field | Shape |
 |---|---|
 | `heroMain`, `heroSide` | `{enabled, slides:[panel]}`; up to 12 slides. A legacy single-panel value is normalized to this shape. |
 | `topCategories`, `popularCategories`, `moreCategories` | `{enabled, title, linkLabel, href, items:[{label, icon, categorySlug}]}`; up to 16 items. |
 | `featured` | `{enabled, title, badge, description, linkLabel, href, items:[card], promos:[{eyebrow, title, description, linkLabel, href}]}`; up to 8 cards and 2 promos. |
-| `flash`, each `productRows[]` | `{enabled, title, description, categorySlug, linkLabel, productIds}`; `productRows` max 20; `productIds` max 30 UUIDs. |
+| `flash` | `{enabled, title, description, categorySlug, linkLabel, productIds, endsAt}`. `endsAt` is an optional ISO date-time for the "ENDS IN" countdown; null/absent hides the timer. |
+| each `productRows[]` | `{enabled, title, description, categorySlug, linkLabel, productIds}`; `productRows` max 20; `productIds` max 30 UUIDs. |
 | `banners` | `{enabled, items:[card]}`; up to 6 cards. |
 | `productPromos` | `{enabled, items:[productPromo]}`; up to 4 items. Clickable banners under the product details gallery. |
 | `upgrade` | panel. |
@@ -519,7 +520,7 @@ No pagination or separate hierarchy endpoint. Nullable parentSlug describes the 
 
 **Body:** None.
 
-**Success:** 200; `data: {items: Product[], total, page, limit}`. Each item includes category, brand (the related Brand object, or null when unassigned), vendor `{id,name,city,zone,logo}`; `logo` is null when the vendor has not uploaded one, pricing fields `priceMinor` (selling price), optional `compareAtPriceMinor` (original price before discount) and `discountPercent` (integer 0–99; null if no discount), plus `variants` ordered oldest first (up to 50 rows `{id,name,priceMinor,compareAtPriceMinor,stock,image,options}`; empty when the product has none). Cards show the lowest variant price, original compare price if discounted, and the summed variant stock. Delivery fields are set per product: the item advertises express only while `expressDelivery` is true, promised in `expressEtaMinutes` minutes, and standard within `standardDeliveryDays` (1–7) days. When compareAtPriceMinor > priceMinor, storefronts show the original price struck through alongside the discounted selling price.
+**Success:** 200; `data: {items: Product[], total, page, limit}`. Each item includes category, brand (the related Brand object, or null when unassigned), vendor `{id,name,city,zone,logo}`; `logo` is null when the vendor has not uploaded one, pricing fields `priceMinor` (selling price), optional `compareAtPriceMinor` (original price before discount) and `discountPercent` (integer 0–99; null if no discount), plus `variants` ordered oldest first (up to 50 rows `{id,name,priceMinor,compareAtPriceMinor,stock,image,options}`; empty when the product has none). Cards show the lowest variant price, original compare price if discounted, and the summed variant stock. Delivery fields are set per product: the item advertises express only while `expressDelivery` is true, promised in `expressEtaMinutes` minutes, and standard within `standardDeliveryDays` (1–7) days. Each item also carries `rating` (average review score rounded to one decimal, 0 when unreviewed) and `reviewCount` (number of reviews), so cards can show `★ 4.8 (420)` without a second request. When compareAtPriceMinor > priceMinor, storefronts show the original price struck through alongside the discounted selling price.
 
 Only APPROVED, active products from APPROVED vendors are returned; default sorting is newest first. Example: `/api/v1/catalog/products?page=1&limit=20&search=rice&city=Lahore&zone=Gulberg`.
 
@@ -531,7 +532,7 @@ Only APPROVED, active products from APPROVED vendors are returned; default sorti
 
 **Body:** None.
 
-**Success:** 200; `data: Product` with category, brand (the related Brand object, or null), vendor `{id,name,city,zone,logo}` (`logo` nullable), product-level delivery fields as in the listing, `variants` ordered oldest first (up to 50 rows `{id,name,priceMinor,stock,image,options}`; empty when the product has none), and up to 50 newest reviews `{rating,comment,createdAt}`. Stock follows the same rule as the listing: exact count in the payload, in-stock/out-of-stock only in the UI.
+**Success:** 200; `data: Product` with category, brand (the related Brand object, or null), vendor `{id,name,city,zone,logo}` (`logo` nullable), product-level delivery fields as in the listing, `variants` ordered oldest first (up to 50 rows `{id,name,priceMinor,stock,image,options}`; empty when the product has none), and up to 50 newest reviews `{rating,comment,createdAt}`, plus `rating` (average over those reviews, one decimal) and `reviewCount` (total reviews, not capped at 50). Stock follows the same rule as the listing: exact count in the payload, in-stock/out-of-stock only in the UI.
 
 The customer image gallery shows `images` first, then each variant's `image` appended in variant order and de-duplicated against the product images, so vendor variant/color photos are browsable without selecting the variant. Selecting a variant still switches the main image to that variant's photo.
 
