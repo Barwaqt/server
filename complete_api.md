@@ -483,6 +483,8 @@ Both required. currentPassword max 72; newPassword 12–72. Revokes all sessions
 | `searches` | `{enabled, title, terms:[text]}`; up to 100 terms. |
 | `footer` | `{columns:[{title, links:[{label, href}]}], title, description, linkLabel, href, copyright, paymentLabel}`; up to 6 columns and 12 links per column. |
 
+`featured` is the **"Top Picks Near You"** block. `items` there are CMS fallback cards only: the storefront replaces them with live ranked vendors from `GET /catalog/vendors/top` (see below) and uses `items` when that list comes back empty. Mobile apps should do the same — render `title`, `badge`, `description` and `linkLabel`/`href` from `featured`, and the vendor row from `/catalog/vendors/top`.
+
 `panel` is `{enabled, eyebrow, title, highlight, description, image, alt, linkLabel, href}`. `card` is `{title, description, image, alt, linkLabel, href}`. `productPromo` is `{image, alt, href}` — one banner shown on the product details page, linked to `href`. `icon` is 1–8 characters. Title, link label, alt and copyright are 1–160 characters; eyebrow is max 100; highlight is max 160; descriptions are max 1,000; featured badge is max 100; payment label is max 200; image URLs are max 2,000. `categorySlug` uses lowercase letters, digits and hyphens; `all-products` is accepted as a category sentinel.
 
 Publishing validates referenced category slugs and featured products. See `PUT /api/v1/admin/homepage`.
@@ -1658,6 +1660,16 @@ curl -X POST 'https://api.barwaqt.com/api/v1/orders/checkout' \
 **Success:** 200; `data: {items}`. Items are APPROVED vendors ranked by real activity: `{id,name,slug,logo,description,businessType,city,zone,rating,reviewCount,soldCount,productCount,topProduct}`. `rating` is the average across the vendor's active APPROVED products (0 when unreviewed); `reviewCount` sums those reviews; `soldCount` sums quantities of its items on DELIVERED vendor orders; `topProduct` is `{id,name,slug,image}` from the first catalogue product that has an image, or `null` when the vendor has no products.
 
 Ranking is computed per request (no stored score, no admin action needed): a Bayesian-weighted rating (prior 4.2 over 5 votes) × 100 + reviewCount × 2 + soldCount, so more stars, more reviews and more sales all move a vendor up. Ties break on reviewCount, then name. Use it for "top vendors near you" home sections; `city`/`zone` narrow it to the customer's delivery area.
+
+**Using it for the "Top Picks Near You" row (mobile/storefront):**
+
+1. Call `/catalog/vendors/top?limit=4` (optionally with the customer's `city`/`zone`). 1–24 items are allowed; the web storefront uses 4 because the row is 4 cards wide plus 2 promo blocks.
+2. Render items in the order returned — sorting, filtering to APPROVED vendors and the ranking score are all done server-side. Do not re-sort client-side.
+3. Card image: use `logo` (the shop logo uploaded for the vendor in admin) as the primary image, contained rather than cropped. Fall back to `topProduct.image` when `logo` is `null`, and to a letter/placeholder when both are missing.
+4. Card text: `name`, `description` (fall back to `businessType`), `rating` with `reviewCount` as `★ 4.3 (28)`, and `soldCount` as `"12 sold"` (or `city` when there are no deliveries yet). Show `topProduct.name` only if you want a "most popular item" line; it is informational, not a separate product tile.
+5. Tapping a card opens the vendor page: `/vendors/:slug` using `slug`, or `id` if `slug` is empty.
+6. No data yet (fresh install) returns `{items: []}` with 200 — hide the row or show the CMS `featured.items` fallback instead of an error.
+7. Results change as reviews and delivered orders come in, so fetch it on each homepage load or cache briefly; there is no admin publish step and nothing to configure for ranking.
 
 ### GET /api/v1/catalog/vendors/:vendorId
 
