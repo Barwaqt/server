@@ -445,6 +445,121 @@ export async function vendors(q) {
   ]);
   return { items, total, page: q.page, limit: q.limit };
 }
+const topVendorSelect = {
+  ...publicVendor,
+  products: {
+    where: { active: true, reviewStatus: "APPROVED" },
+    select: { id: true, name: true, slug: true, images: true },
+    orderBy: { createdAt: "asc" },
+  },
+};
+// Top vendors are ranked from real activity rather than a stored score, so new
+// reviews and delivered orders move a vendor up without an admin refresh.
+// The rating is weighted towards the platform average (4.2) until a vendor has
+// enough reviews, which stops a single 5-star review from topping the list.
+export async function topVendors(q = {}) {
+  const limit = q.limit ?? 8;
+  const vendors = await db.vendor.findMany({
+    where: {
+      status: "APPROVED",
+      ...(q.city
+        ? { city: { equals: q.city, mode: "insensitive" } }
+        : {}),
+      ...(q.zone
+        ? { zone: { equals: q.zone, mode: "insensitive" } }
+        : {}),
+    },
+    select: topVendorSelect,
+  });
+  const productVendor = new Map();
+  for (const vendor of vendors)
+    for (const product of vendor.products)
+      productVendor.set(product.id, vendor.id);
+  const productIds = [...productVendor.keys()];
+  const [reviews, sold] = productIds.length
+    ? await Promise.all([
+        db.review.groupBy({
+          by: ["productId"],
+          where: { productId: { in: productIds } },
+          _avg: { rating: true },
+          _count: { _all: true },
+        }),
+        db.orderItem.groupBy({
+          by: ["productId"],
+          where: {
+            productId: { in: productIds },
+            vendorOrder: { status: "DELIVERED" },
+          },
+          _sum: { quantity: true },
+        }),
+      ])
+    : [[], []];
+  const stats = new Map(
+    vendors.map((vendor) => [
+      vendor.id,
+      { ratingSum: 0, reviewCount: 0, soldCount: 0 },
+    ]),
+  );
+  for (const row of reviews) {
+    const stat = stats.get(productVendor.get(row.productId));
+    if (!stat) continue;
+    const count = row._count._all;
+    stat.reviewCount += count;
+    stat.ratingSum += (row._avg.rating ?? 0) * count;
+  }
+  for (const row of sold) {
+    const stat = stats.get(productVendor.get(row.productId));
+    if (stat) stat.soldCount += row._sum.quantity ?? 0;
+  }
+  const ranked = vendors.map((vendor) => {
+    const stat = stats.get(vendor.id);
+    const rating = stat.reviewCount ? stat.ratingSum / stat.reviewCount : 0;
+    const weightedRating = stat.reviewCount
+      ? (rating * stat.reviewCount + 4.2 * 5) / (stat.reviewCount + 5)
+      : 0;
+    const top =
+      vendor.products.find((product) => product.images?.length) ??
+      vendor.products[0];
+    return {
+      id: vendor.id,
+      name: vendor.name,
+      slug: vendor.slug,
+      logo: vendor.logo,
+      description: vendor.description,
+      businessType: vendor.businessType,
+      city: vendor.city,
+      zone: vendor.zone,
+      rating: Math.round(rating * 10) / 10,
+      reviewCount: stat.reviewCount,
+      soldCount: stat.soldCount,
+      productCount: vendor.products.length,
+      topProduct: top
+        ? {
+            id: top.id,
+            name: top.name,
+            slug: top.slug,
+            image: normalizeImages(top.images ?? [])[0] ?? null,
+          }
+        : null,
+      score:
+        weightedRating * 100 + stat.reviewCount * 2 + stat.soldCount,
+    };
+  });
+  ranked.sort(
+    (a, b) =>
+      b.score - a.score ||
+      b.reviewCount - a.reviewCount ||
+      a.name.localeCompare(b.name),
+  );
+  return {
+    items: ranked
+      .slice(0, limit)
+      .map(({ score, ...vendor }) => {
+        void score;
+        return vendor;
+      }),
+  };
+}
 export async function vendor(identifier) {
   const result = await db.vendor.findFirst({
     where: {

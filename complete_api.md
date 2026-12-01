@@ -102,6 +102,7 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | GET | `/api/v1/catalog/products` | Public |
 | GET | `/api/v1/catalog/products/:id` | Public |
 | GET | `/api/v1/catalog/vendors` | Public |
+| GET | `/api/v1/catalog/vendors/top` | Public |
 | GET | `/api/v1/catalog/vendors/:vendorId` | Public |
 | PATCH | `/api/v1/customer/profile` | CUSTOMER |
 | GET | `/api/v1/customer/addresses` | CUSTOMER |
@@ -1647,6 +1648,16 @@ curl -X POST 'https://api.barwaqt.com/api/v1/orders/checkout' \
 **Query:** page (default 1), limit (default 20, max 100), search (vendor name contains), city, zone (case-insensitive exact match). String filters max 100.
 
 **Success:** 200; `data: {items, total, page, limit}`. Items have `{id,name,slug,logo,description,businessType,city,zone}` (`logo` nullable). Only APPROVED vendors, sorted by name; owner/bank/commission fields are never included.
+
+### GET /api/v1/catalog/vendors/top
+
+**Access:** Public. **Body:** None.
+
+**Query:** limit (default 8, max 24), city, zone (case-insensitive exact match).
+
+**Success:** 200; `data: {items}`. Items are APPROVED vendors ranked by real activity: `{id,name,slug,logo,description,businessType,city,zone,rating,reviewCount,soldCount,productCount,topProduct}`. `rating` is the average across the vendor's active APPROVED products (0 when unreviewed); `reviewCount` sums those reviews; `soldCount` sums quantities of its items on DELIVERED vendor orders; `topProduct` is `{id,name,slug,image}` from the first catalogue product that has an image, or `null` when the vendor has no products.
+
+Ranking is computed per request (no stored score, no admin action needed): a Bayesian-weighted rating (prior 4.2 over 5 votes) × 100 + reviewCount × 2 + soldCount, so more stars, more reviews and more sales all move a vendor up. Ties break on reviewCount, then name. Use it for "top vendors near you" home sections; `city`/`zone` narrow it to the customer's delivery area.
 
 ### GET /api/v1/catalog/vendors/:vendorId
 

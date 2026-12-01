@@ -46,4 +46,18 @@ catalogRouter.get("/products", validate(page, "query"), c.products);
 catalogRouter.get("/products/:id", c.product);
 
 catalogRouter.get("/vendors", validate(page, "query"), c.vendors);
+catalogRouter.get(
+  "/vendors/top",
+  validate(
+    z
+      .object({
+        limit: z.coerce.number().int().min(1).max(24).default(8),
+        city: z.string().trim().max(120).optional(),
+        zone: z.string().trim().max(120).optional(),
+      })
+      .strict(),
+    "query",
+  ),
+  c.topVendors,
+);
 catalogRouter.get("/vendors/:vendorId", c.vendor);
