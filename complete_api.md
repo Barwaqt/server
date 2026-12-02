@@ -468,14 +468,14 @@ Both required. currentPassword max 72; newPassword 12–72. Revokes all sessions
 
 **Success:** 200; `data: {content, version, updatedAt}`. `version` is a positive integer that increments on every publish; `updatedAt` is the server publish time. Returns 503 when the homepage row is missing (apply migrations and publish homepage content).
 
-`content` is the complete homepage document. All nested objects are strict; unknown fields are rejected when publishing. `flash.endsAt` accepts an ISO date-time or null; the storefront shows the countdown only while that time is in the future. `href` is always an internal path beginning `/` (never `//`, and without backslashes, spaces or control characters). `image` is an HTTPS URL or an internal path.
+`content` is the complete homepage document. All nested objects are strict; unknown fields are rejected when publishing. `flash.endsAt` accepts an ISO date-time or null; the storefront shows the countdown only while that time is in the future. `flash.discountPercent` is an optional integer 0–90 (default 0) applied to the prices shown on the flash deal cards. `href` is always an internal path beginning `/` (never `//`, and without backslashes, spaces or control characters). `image` is an HTTPS URL or an internal path.
 
 | Field | Shape |
 |---|---|
 | `heroMain`, `heroSide` | `{enabled, slides:[panel]}`; up to 12 slides. A legacy single-panel value is normalized to this shape. |
 | `topCategories`, `popularCategories`, `moreCategories` | `{enabled, title, linkLabel, href, items:[{label, icon, categorySlug}]}`; up to 16 items. |
 | `featured` | `{enabled, title, badge, description, linkLabel, href, items:[card], promos:[{eyebrow, title, description, linkLabel, href}]}`; up to 8 cards and 2 promos. |
-| `flash` | `{enabled, title, description, categorySlug, linkLabel, productIds, endsAt}`. `endsAt` is an optional ISO date-time for the "ENDS IN" countdown; null/absent hides the timer. |
+| `flash` | `{enabled, title, description, categorySlug, linkLabel, productIds, endsAt, discountPercent}`. `endsAt` is an optional ISO date-time for the "ENDS IN" countdown; null/absent hides the timer. `discountPercent` is an optional integer 0–90 (default 0) shown as an extra reduction on the flash deal cards, on top of each product's own compare-at price. It is display-only: cart, quote and checkout still use the product's normal selling price. |
 | each `productRows[]` | `{enabled, title, description, categorySlug, linkLabel, productIds}`; `productRows` max 20; `productIds` max 30 UUIDs. |
 | `banners` | `{enabled, items:[card]}`; up to 6 cards. |
 | `productPromos` | `{enabled, items:[productPromo]}`; up to 4 items. Clickable banners under the product details gallery. |
@@ -998,7 +998,7 @@ Own settlements only, newest first, max 100; no pagination query.
     "heroSide": {"enabled": true, "slides": []},
     "topCategories": {"enabled": true, "title": "Shop by category", "linkLabel": "View all", "href": "/categories", "items": []},
     "featured": {"enabled": true, "title": "Featured", "badge": "", "description": "", "linkLabel": "View all", "href": "/products", "items": [], "promos": []},
-    "flash": {"enabled": false, "title": "Flash deals", "description": "", "categorySlug": "all-products", "linkLabel": "View all", "productIds": []},
+    "flash": {"enabled": false, "title": "Flash deals", "description": "", "categorySlug": "all-products", "linkLabel": "View all", "productIds": [], "discountPercent": 0},
     "banners": {"enabled": false, "items": []},
     "productPromos": {"enabled": true, "items": [{"image": "/product/cashback.webp", "alt": "Cashback promotion", "href": "/category/deals"}]},
     "popularCategories": {"enabled": true, "title": "Popular", "linkLabel": "View all", "href": "/categories", "items": []},
