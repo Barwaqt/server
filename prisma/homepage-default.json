@@ -149,10 +149,10 @@
   },
   "flash": {
     "enabled": true,
-    "title": "ϟ Mega Flash Deals",
-    "description": "Featured savings from across our collections",
+    "title": "Mega Flash Deals",
+    "description": "Limited quantities remaining at these verified prices",
     "categorySlug": "deals",
-    "linkLabel": "Shop all deals →",
+    "linkLabel": "Shop All Deals",
     "productIds": [],
     "endsAt": null
   },
