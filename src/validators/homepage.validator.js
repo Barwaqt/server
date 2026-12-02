@@ -100,6 +100,10 @@ export const homepageContent = z
         )
         .nullable()
         .optional(),
+      // Extra percentage off each flash product's own selling price, on top of
+      // the discount the vendor already set. Optional so older documents and
+      // published pages keep working unchanged.
+      discountPercent: z.number().int().min(0).max(90).optional().default(0),
     }),
     banners: z
       .object({ enabled: z.boolean(), items: z.array(card).max(6) })

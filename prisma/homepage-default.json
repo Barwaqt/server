@@ -154,7 +154,8 @@
     "categorySlug": "deals",
     "linkLabel": "Shop All Deals",
     "productIds": [],
-    "endsAt": null
+    "endsAt": null,
+    "discountPercent": 0
   },
   "banners": {
     "enabled": true,

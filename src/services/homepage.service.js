@@ -30,6 +30,12 @@ function present(row) {
       heroMain: heroCarousel.parse(row.content.heroMain),
       heroSide: heroCarousel.parse(row.content.heroSide),
       productPromos: row.content.productPromos ?? defaultProductPromos,
+      // Documents published before the flash discount existed show the plain
+      // product prices until an administrator sets a percentage.
+      flash: {
+        ...row.content.flash,
+        discountPercent: row.content.flash.discountPercent ?? 0,
+      },
     },
     version: row.version,
     updatedAt: row.updatedAt,
