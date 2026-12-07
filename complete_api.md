@@ -2,7 +2,7 @@
 
 This document describes the endpoints implemented in `src/app.js` and `src/routes`, including service-level requirements. It describes the Node API directly; the Next.js authentication proxy has a different cookie-based interface.
 
-Last updated: 2026-11-14.
+Last updated: 2026-12-07.
 
 **Release scope:** This documents the checked-out source, not a verification of the live deployment. Product moderation requires migration `20261025120000_product_moderation` and the corresponding backend release. See [rollout instructions](docs/PRODUCT_REVIEW.md). The moderation contract below is authoritative when using older Postman templates.
 
@@ -473,20 +473,22 @@ Both required. currentPassword max 72; newPassword 12–72. Revokes all sessions
 | Field | Shape |
 |---|---|
 | `heroMain`, `heroSide` | `{enabled, slides:[panel]}`; up to 12 slides. A legacy single-panel value is normalized to this shape. |
-| `topCategories`, `popularCategories`, `moreCategories` | `{enabled, title, linkLabel, href, items:[{label, icon, categorySlug}]}`; up to 16 items. |
+| `topCategories`, `popularCategories`, `moreCategories` | `{enabled, title, linkLabel, href, items:[{label, icon, categorySlug}]}`; up to 16 items. `icon` may be a glyph or an image URL — see the icon rendering rules below. |
 | `featured` | `{enabled, title, badge, description, linkLabel, href, items:[card], promos:[{eyebrow, title, description, linkLabel, href}]}`; up to 8 cards and 2 promos. |
 | `flash` | `{enabled, title, description, categorySlug, linkLabel, productIds, endsAt, discountPercent}`. `endsAt` is an optional ISO date-time for the "ENDS IN" countdown; null/absent hides the timer. `discountPercent` is an optional integer 0–90 (default 0) shown as an extra reduction on the flash deal cards, on top of each product's own compare-at price. It is display-only: cart, quote and checkout still use the product's normal selling price. |
 | each `productRows[]` | `{enabled, title, description, categorySlug, linkLabel, productIds}`; `productRows` max 20; `productIds` max 30 UUIDs. |
 | `banners` | `{enabled, items:[card]}`; up to 6 cards. |
 | `productPromos` | `{enabled, items:[productPromo]}`; up to 4 items. Clickable banners under the product details gallery. |
 | `upgrade` | panel. |
-| `benefits` | `{enabled, items:[{icon, title, description}]}`; up to 8 items. |
+| `benefits` | `{enabled, items:[{icon, title, description}]}`; up to 8 items. `icon` follows the same glyph-or-image rule as category icons. |
 | `searches` | `{enabled, title, terms:[text]}`; up to 100 terms. |
 | `footer` | `{columns:[{title, links:[{label, href}]}], title, description, linkLabel, href, copyright, paymentLabel}`; up to 6 columns and 12 links per column. |
 
 `featured` is the **"Top Picks Near You"** block. `items` there are CMS fallback cards only: the storefront replaces them with live ranked vendors from `GET /catalog/vendors/top` (see below) and uses `items` when that list comes back empty. Mobile apps should do the same — render `title`, `badge`, `description` and `linkLabel`/`href` from `featured`, and the vendor row from `/catalog/vendors/top`.
 
-`panel` is `{enabled, eyebrow, title, highlight, description, image, alt, linkLabel, href}`. `card` is `{title, description, image, alt, linkLabel, href}`. `productPromo` is `{image, alt, href}` — one banner shown on the product details page, linked to `href`. `icon` is 1–8 characters. Title, link label, alt and copyright are 1–160 characters; eyebrow is max 100; highlight is max 160; descriptions are max 1,000; featured badge is max 100; payment label is max 200; image URLs are max 2,000. `categorySlug` uses lowercase letters, digits and hyphens; `all-products` is accepted as a category sentinel.
+`panel` is `{enabled, eyebrow, title, highlight, description, image, alt, linkLabel, href}`. `card` is `{title, description, image, alt, linkLabel, href}`. `productPromo` is `{image, alt, href}` — one banner shown on the product details page, linked to `href`. `icon` is 1–2,000 characters: either a short glyph (an emoji or symbol such as `🛒`, `✿`, `◇`) or an image URL. Title, link label, alt and copyright are 1–160 characters; eyebrow is max 100; highlight is max 160; descriptions are max 1,000; featured badge is max 100; payment label is max 200; image URLs are max 2,000. `categorySlug` uses lowercase letters, digits and hyphens; `all-products` is accepted as a category sentinel.
+
+**Icon rendering:** an icon is an image when it starts with `http://`, `https://`, `/api/media/`, `/uploads/`, `/shop/`, `/category/` or `/product/`; otherwise it is text and must be rendered as a glyph. Storefronts and mobile apps should follow the same rule, render image icons with `object-fit: contain` inside the existing circular/tile badge, and use an empty `alt` because the adjacent label already names the item. Uploaded icons come from `POST /api/v1/uploads` (kind IMAGE) and are normally absolute HTTPS URLs; older records may hold `/api/media/<upload UUID>`. Upload a square PNG, JPEG or WebP (5 MB maximum): these tiles render at roughly 20–32 px, so simple artwork reads best.
 
 Publishing validates referenced category slugs and featured products. See `PUT /api/v1/admin/homepage`.
 
@@ -1013,6 +1015,8 @@ Own settlements only, newest first, max 100; no pagination query.
 ```
 
 Requires the full homepage `content` object and the current positive integer `version`. Every publish increments the version and records a `HOMEPAGE_PUBLISHED` audit entry. Referenced category slugs must exist (except `all-products`), and featured products must be active and owned by an APPROVED vendor; otherwise 422. A stale `version` returns 409 with instructions to reload before publishing. Unknown fields, invalid internal links and invalid image paths are rejected. Missing homepage row returns 503; apply migrations before first use.
+
+`icon` fields in `topCategories`, `popularCategories`, `moreCategories` and `benefits` accept 1–2,000 characters, so an admin can keep the default glyph or switch any item to an uploaded icon image. Upload the image first with `POST /api/v1/uploads` (`{"filename":"icon.png","kind":"IMAGE","data":"<base64>"}`) and put the returned `url` in `icon`; there is no separate icon-image field. The admin UI offers preset glyphs, accepts a pasted emoji or URL, and enforces the 5 MB image limit client-side. Changing an icon is a normal content edit: it takes effect for storefronts and apps on the next publish, and increments `version` like any other change.
 
 **Success:** 200; `data: {content, version, updatedAt}` with the newly incremented version.
 
@@ -1856,7 +1860,7 @@ filename 1–200 chars; kind IMAGE (default) or DOCUMENT. data is raw base64 wit
 
 RIDERS may upload only IMAGE; DOCUMENT uploads require ADMIN or an approved VENDOR. A rider uploads one delivery proof photo here per drop-off and then passes the returned `url` as `proofImage` in the `deliver` order action with the exact child `totalMinor`.
 
-**Success:** 201; `data:{id,ownerId,kind,filename,mimeType,size,createdAt,url}`. IMAGE files are written to the public upload directory and served directly as static files at `<API base>/uploads/<id>.<ext>`; set PUBLIC_API_URL so `url` is absolute (`https://api.barwaqt.com/uploads/<id>.<ext>`) and usable by browsers and native clients without knowing a frontend origin. DOCUMENT files stay private and return `/api/media/<id>`, readable only through the authenticated content route. Save this URL in product images/category image separately. Riders upload one IMAGE here per delivery and pass its url as proofImage in the deliver action.
+**Success:** 201; `data:{id,ownerId,kind,filename,mimeType,size,createdAt,url}`. IMAGE files are written to the public upload directory and served directly as static files at `<API base>/uploads/<id>.<ext>`; set PUBLIC_API_URL so `url` is absolute (`https://api.barwaqt.com/uploads/<id>.<ext>`) and usable by browsers and native clients without knowing a frontend origin. DOCUMENT files stay private and return `/api/media/<id>`, readable only through the authenticated content route. Save this URL in product images/category image separately. Homepage category and benefit icons can also use this `url`: put it in the item's `icon` and publish via `PUT /api/v1/admin/homepage`. Riders upload one IMAGE here per delivery and pass its url as proofImage in the deliver action.
 
 ### GET /api/v1/uploads
 
