@@ -50,7 +50,11 @@ const categories = z
     items: z
       .array(
         z
-          .object({ label: text, icon: z.string().min(1).max(8), categorySlug })
+          .object({
+            label: text,
+            icon: z.string().min(1).max(2000),
+            categorySlug,
+          })
           .strict(),
       )
       .max(16),
@@ -122,7 +126,7 @@ export const homepageContent = z
           .array(
             z
               .object({
-                icon: z.string().min(1).max(8),
+                icon: z.string().min(1).max(2000),
                 title: text,
                 description,
               })
