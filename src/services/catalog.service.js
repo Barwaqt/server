@@ -606,14 +606,21 @@ export async function vendor(identifier) {
       status: "APPROVED",
       OR: [{ id: identifier }, { slug: identifier }],
     },
-    select: {
-      ...publicVendor,
-      categories: { select: { id: true, name: true, slug: true } },
-    },
+    // categoryIds is a scalar list, not a Prisma relation, so categories are
+    // resolved in a second query below.
+    select: { ...publicVendor, categoryIds: true },
   });
   assert(result, 404, "Vendor not found");
+  const { categoryIds, ...vendor } = result;
   // Storefront ratings come from the reviews left on the vendor's products.
-  const [reviews, grouped] = await Promise.all([
+  const [categories, reviews, grouped] = await Promise.all([
+    categoryIds.length
+      ? db.category.findMany({
+          where: { id: { in: categoryIds } },
+          select: { id: true, name: true, slug: true },
+          orderBy: { name: "asc" },
+        })
+      : [],
     db.review.findMany({
       where: { product: { vendorId: result.id } },
       orderBy: { createdAt: "desc" },
@@ -642,7 +649,8 @@ export async function vendor(identifier) {
     sum += row.rating * count;
   }
   return {
-    ...result,
+    ...vendor,
+    categories,
     rating: total ? Math.round((sum / total) * 10) / 10 : 0,
     reviewCount: total,
     ratingBreakdown: breakdown,
