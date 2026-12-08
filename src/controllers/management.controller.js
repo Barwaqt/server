@@ -9,6 +9,8 @@ export const updateCategory = async (req, res) =>
   res.json({
     data: await s.saveCategory(req.user, req.params.id, req.input.body),
   });
+export const reorderCategories = async (req, res) =>
+  res.json({ data: await s.reorderCategories(req.user, req.input.body.ids) });
 export const deleteCategory = async (req, res) => {
   const reassignTo =
     req.input?.query?.reassignTo ||

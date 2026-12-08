@@ -147,6 +147,7 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | PATCH | `/api/v1/admin/staff/:id` | ADMIN |
 | GET | `/api/v1/admin/categories` | ADMIN |
 | POST | `/api/v1/admin/categories` | ADMIN |
+| POST | `/api/v1/admin/categories/reorder` | ADMIN |
 | PATCH | `/api/v1/admin/categories/:id` | ADMIN |
 | DELETE | `/api/v1/admin/categories/:id` | ADMIN |
 | GET | `/api/v1/admin/brands` | ADMIN |
@@ -500,7 +501,7 @@ A homepage document published before `productPromos` existed is returned with tw
 
 **Body:** None.
 
-**Success:** 200; `data: Category[]`, sorted by name.
+**Success:** 200; `data: Category[]`, sorted by `position` ascending with name as the tie-break (the admin-managed storefront navigation order). Unordered legacy categories share position 0 and therefore stay alphabetical.
 
 No pagination or separate hierarchy endpoint. Nullable parentSlug describes the hierarchy. productIds contains published products explicitly assigned to the collection.
 
@@ -1733,7 +1734,17 @@ These routes use the same bearer authentication and `{data: ...}` response envel
 ### GET /api/v1/admin/categories
 
 **Access:** ADMIN. Query: page, limit, search (name, case-insensitive).
-**Success:** 200; paginated categories including image, parentSlug, productIds (explicit collection memberships) and `_count: {products,catalogProducts}`.
+**Success:** 200; paginated categories including image, parentSlug, `position`, productIds (explicit collection memberships) and `_count: {products,catalogProducts}`. Sorted by `position` then name.
+
+### POST /api/v1/admin/categories/reorder
+
+**Access:** ADMIN.
+
+```json
+{"ids":["<category-uuid-3>","<category-uuid-1>","<category-uuid-2>"]}
+```
+
+Stores the given order as `position` 0..n-1 and returns `{ids}`. Send every category you want ordered (max 500 unique UUIDs); the admin console uses the arrows in Categories › Storefront navigation order. Category ids must be unique and exist (422 otherwise). New categories are appended to the end automatically. Audited as `CATEGORIES_REORDERED`. The public `/catalog/categories` list and the storefront navigation follow this order immediately.
 
 ### PATCH /api/v1/admin/categories/:id
 

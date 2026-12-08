@@ -17,6 +17,7 @@ import * as m from "../controllers/management.controller.js";
 import {
   category,
   categoryUpdate,
+  categoryReorder,
   categoryDeleteQuery,
   brand,
   brandUpdate,
@@ -107,6 +108,11 @@ adminRouter.patch("/staff/:id", validate(staffUpdate), c.updateStaff);
 adminRouter.post("/staff", validate(staff), c.createStaff);
 adminRouter.get("/categories", validate(page, "query"), m.categories);
 adminRouter.post("/categories", validate(category), m.createCategory);
+adminRouter.post(
+  "/categories/reorder",
+  validate(categoryReorder),
+  m.reorderCategories,
+);
 adminRouter.patch(
   "/categories/:id",
   validate(categoryUpdate),

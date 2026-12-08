@@ -11,7 +11,7 @@ export async function categories(q) {
     db.category.findMany({
       where,
       ...pagination(q),
-      orderBy: { name: "asc" },
+      orderBy: [{ position: "asc" }, { name: "asc" }],
       include: {
         _count: { select: { products: true, catalogProducts: true } },
         catalogProducts: { select: { id: true } },
@@ -66,11 +66,16 @@ export async function saveCategory(user, id, input) {
         422,
         "A collection product does not exist",
       );
+    const nextPosition = id
+      ? undefined
+      : ((await tx.category.aggregate({ _max: { position: true } }))._max
+          .position ?? -1) + 1;
     const row = id
       ? await tx.category.update({ where: { id }, data })
       : await tx.category.create({
           data: {
             ...fields,
+            position: nextPosition,
             ...(productIds
               ? {
                   catalogProducts: {
@@ -93,6 +98,22 @@ export async function saveCategory(user, id, input) {
       });
     await audit(tx, user, id ? "CATEGORY_UPDATED" : "CATEGORY_CREATED", row.id);
     return row;
+  });
+}
+export async function reorderCategories(user, ids) {
+  return transaction(async (tx) => {
+    const unique = [...new Set(ids)];
+    assert(unique.length === ids.length, 422, "Category ids must be unique");
+    assert(
+      (await tx.category.count({ where: { id: { in: unique } } })) ===
+        unique.length,
+      422,
+      "One or more categories do not exist",
+    );
+    for (const [index, id] of unique.entries())
+      await tx.category.update({ where: { id }, data: { position: index } });
+    await audit(tx, user, "CATEGORIES_REORDERED", unique[0]);
+    return { ids: unique };
   });
 }
 export async function deleteCategory(user, id, reassignTo) {

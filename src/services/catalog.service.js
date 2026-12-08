@@ -175,7 +175,8 @@ export async function categoriesFiltered(input) {
   const ids = input.ids ? input.ids.split(",").filter(Boolean) : null;
   const rows = await db.category.findMany({
     where: ids ? { id: { in: ids } } : undefined,
-    orderBy: { name: "asc" },
+    // Admin-managed order drives the storefront navigation; name is the fallback.
+    orderBy: [{ position: "asc" }, { name: "asc" }],
     include: {
       products: {
         where: {

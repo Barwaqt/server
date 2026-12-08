@@ -27,6 +27,9 @@ export const category = z
 export const categoryUpdate = category
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Provide at least one field");
+export const categoryReorder = z
+  .object({ ids: z.array(id).min(1).max(500) })
+  .strict();
 export const categoryDeleteQuery = z
   .object({
     reassignTo: id.optional(),
