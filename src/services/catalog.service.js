@@ -140,7 +140,8 @@ async function syncVariants(tx, productId, variants, discountPercent) {
 }
 export async function categoryList() {
   const rows = await db.category.findMany({
-    orderBy: { name: "asc" },
+    // Admin-managed position drives the storefront navigation order.
+    orderBy: [{ position: "asc" }, { name: "asc" }],
     include: {
       catalogProducts: {
         where: {
