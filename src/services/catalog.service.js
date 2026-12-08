@@ -461,6 +461,7 @@ const publicVendor = {
   name: true,
   slug: true,
   logo: true,
+  coverImage: true,
   description: true,
   businessType: true,
   city: true,
@@ -605,8 +606,54 @@ export async function vendor(identifier) {
       status: "APPROVED",
       OR: [{ id: identifier }, { slug: identifier }],
     },
-    select: publicVendor,
+    select: {
+      ...publicVendor,
+      categories: { select: { id: true, name: true, slug: true } },
+    },
   });
   assert(result, 404, "Vendor not found");
-  return result;
+  // Storefront ratings come from the reviews left on the vendor's products.
+  const [reviews, grouped] = await Promise.all([
+    db.review.findMany({
+      where: { product: { vendorId: result.id } },
+      orderBy: { createdAt: "desc" },
+      take: 6,
+      select: {
+        rating: true,
+        comment: true,
+        createdAt: true,
+        user: { select: { firstName: true, lastName: true } },
+        product: { select: { name: true, slug: true } },
+      },
+    }),
+    db.review.groupBy({
+      by: ["rating"],
+      where: { product: { vendorId: result.id } },
+      _count: { _all: true },
+    }),
+  ]);
+  const breakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let total = 0;
+  let sum = 0;
+  for (const row of grouped) {
+    const count = row._count._all;
+    breakdown[row.rating] = count;
+    total += count;
+    sum += row.rating * count;
+  }
+  return {
+    ...result,
+    rating: total ? Math.round((sum / total) * 10) / 10 : 0,
+    reviewCount: total,
+    ratingBreakdown: breakdown,
+    reviews: reviews.map((review) => ({
+      rating: review.rating,
+      comment: review.comment,
+      createdAt: review.createdAt,
+      customer: [review.user?.firstName, review.user?.lastName]
+        .filter(Boolean)
+        .join(" "),
+      product: review.product,
+    })),
+  };
 }

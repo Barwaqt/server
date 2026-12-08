@@ -95,6 +95,7 @@ model Vendor {
   name                String
   slug                String             @unique
   logo                String?
+  coverImage          String?
   description         String             @default("")
   businessType        String
   city                String

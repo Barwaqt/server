@@ -105,6 +105,7 @@ export const vendor = z
       .regex(/^[a-z0-9-]+$/)
       .max(180),
     logo: imageUrl.nullable().optional(),
+    coverImage: imageUrl.nullable().optional(),
     businessType: text.default("Retail"),
     description: z.string().max(5000).optional(),
     city: text,

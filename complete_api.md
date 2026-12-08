@@ -1036,6 +1036,7 @@ Requires the full homepage `content` object and the current positive integer `ve
   "name": "Gulberg Market",
   "slug": "gulberg-market",
   "logo": "https://example.com/gulberg-market.png",
+  "coverImage": "https://example.com/gulberg-market-cover.jpg",
   "description": "Local groceries",
   "city": "Lahore",
   "zone": "Gulberg",
@@ -1056,7 +1057,7 @@ Requires the full homepage `content` object and the current positive integer `ve
 
 **Success:** 201; `data: Vendor` (not a session).
 
-Required: email, password, phone, firstName, name, slug, city, zone, address, at least one category (`categoryIds` or `categoryId`), and bankDetails. Optional: lastName text, description max 5,000, businessType (defaults to primary category name or "Retail"), logo (nullable; HTTPS URL or single-leading-slash internal path, max 2,000 characters), commissionBps (0–10,000), and categoryCommissions object mapping category UUID to rate in basis points. Categories without an explicit override inherit their category default rate. bankDetails requires method BANK_TRANSFER/EASYPAISA/JAZZCASH, accountTitle (1–200 characters), accountNumber (5–100 characters, stored as text), and bankName for BANK_TRANSFER. Wallet provider names are normalized automatically. Creates owner role VENDOR and vendor status APPROVED. The owner account is created email-verified, so it can sign in immediately without the customer verification flow. Owner signs in using assigned credentials. No public vendor registration.
+Required: email, password, phone, firstName, name, slug, city, zone, address, at least one category (`categoryIds` or `categoryId`), and bankDetails. Optional: lastName text, description max 5,000, businessType (defaults to primary category name or "Retail"), logo and coverImage (both nullable; HTTPS URL or single-leading-slash internal path, max 2,000 characters), commissionBps (0–10,000), and categoryCommissions object mapping category UUID to rate in basis points. Categories without an explicit override inherit their category default rate. bankDetails requires method BANK_TRANSFER/EASYPAISA/JAZZCASH, accountTitle (1–200 characters), accountNumber (5–100 characters, stored as text), and bankName for BANK_TRANSFER. Wallet provider names are normalized automatically. Creates owner role VENDOR and vendor status APPROVED. The owner account is created email-verified, so it can sign in immediately without the customer verification flow. Owner signs in using assigned credentials. No public vendor registration.
 
 ### GET /api/v1/admin/vendors
 
@@ -1084,7 +1085,7 @@ id is vendor UUID. Unlike the public `/catalog/vendors/:id`, this returns suspen
 
 **Access:** ADMIN.
 
-All fields are optional; provide at least one. Owner fields are nested under `owner`. Optional `owner.password` (12–72 characters) resets the password; omit it to keep the current password. Email or password changes revoke existing sessions and outstanding reset links and verification codes. Owner role and IDs cannot be changed. Duplicate email, phone or slug returns 409 and rolls back the entire update. Optional categoryId assigns a category and adopts its commission. Optional bankDetails replaces the payout account using the creation rules. Categorized vendors cannot override commissionBps; change the rate under Categories. Legacy vendors without an assigned category retain their rate until assigned, and can still use commissionBps (integer 0–10,000). Status is APPROVED or SUSPENDED. Name, address, city, zone, business type and first name are trimmed nonempty text up to 200 characters; last name may be empty. Description allows 5,000 characters. Slug uses lowercase letters, digits and hyphens, up to 180 characters. Logo is the image shown beside the vendor name in the catalog and on product pages: an HTTPS URL or a single-leading-slash internal path, max 2,000 characters; send `null` (or an empty string) to remove it. Delivery options are per product now: set them on each product with `POST`/`PATCH /api/v1/vendor/products`.
+All fields are optional; provide at least one. Owner fields are nested under `owner`. Optional `owner.password` (12–72 characters) resets the password; omit it to keep the current password. Email or password changes revoke existing sessions and outstanding reset links and verification codes. Owner role and IDs cannot be changed. Duplicate email, phone or slug returns 409 and rolls back the entire update. Optional categoryId assigns a category and adopts its commission. Optional bankDetails replaces the payout account using the creation rules. Categorized vendors cannot override commissionBps; change the rate under Categories. Legacy vendors without an assigned category retain their rate until assigned, and can still use commissionBps (integer 0–10,000). Status is APPROVED or SUSPENDED. Name, address, city, zone, business type and first name are trimmed nonempty text up to 200 characters; last name may be empty. Description allows 5,000 characters. Slug uses lowercase letters, digits and hyphens, up to 180 characters. Logo is the image shown beside the vendor name in the catalog and on product pages, and coverImage is the wide banner (roughly 16:6) at the top of the vendor's storefront page. Both accept an HTTPS URL or a single-leading-slash internal path, max 2,000 characters; send `null` (or an empty string) to remove either one. Delivery options are per product now: set them on each product with `POST`/`PATCH /api/v1/vendor/products`.
 
 **Example JSON body:**
 
@@ -1093,6 +1094,7 @@ All fields are optional; provide at least one. Owner fields are nested under `ow
   "name": "Gulberg Market",
   "slug": "gulberg-market",
   "logo": "https://example.com/gulberg-market.png",
+  "coverImage": "https://example.com/gulberg-market-cover.jpg",
   "businessType": "Grocery",
   "description": "Local groceries",
   "city": "Lahore",
@@ -1654,7 +1656,7 @@ curl -X POST 'https://api.barwaqt.com/api/v1/orders/checkout' \
 
 **Query:** page (default 1), limit (default 20, max 100), search (vendor name contains), city, zone (case-insensitive exact match). String filters max 100.
 
-**Success:** 200; `data: {items, total, page, limit}`. Items have `{id,name,slug,logo,description,businessType,city,zone}` (`logo` nullable). Only APPROVED vendors, sorted by name; owner/bank/commission fields are never included.
+**Success:** 200; `data: {items, total, page, limit}`. Items have `{id,name,slug,logo,coverImage,description,businessType,city,zone}` (`logo` and `coverImage` nullable). Only APPROVED vendors, sorted by name; owner/bank/commission fields are never included. `coverImage` is the wide storefront banner uploaded for the vendor in admin.
 
 ### GET /api/v1/catalog/vendors/top
 
@@ -1680,7 +1682,7 @@ Ranking is computed per request (no stored score, no admin action needed): a Bay
 
 **Access:** Public. **Body:** None. The path value is the vendor UUID **or** its slug.
 
-**Success:** 200; `data: {id,name,slug,logo,description,businessType,city,zone}` (`logo` nullable). Missing/suspended vendor returns 404. Fetch its products using `/catalog/products?vendorId=<id>`.
+**Success:** 200; `data` includes `{id,name,slug,logo,coverImage,description,businessType,city,zone,categories,rating,reviewCount,ratingBreakdown,reviews}`. `logo` and `coverImage` are nullable; `coverImage` is the wide banner rendered at the top of the storefront page. `categories` is `[{id,name,slug}]`. `rating` is the average rating across all reviews left on the vendor's products (one decimal, 0 when unreviewed), `reviewCount` is their total, `ratingBreakdown` maps `"5"`–`"1"` to review counts, and `reviews` is up to 6 recent reviews `{rating,comment,createdAt,customer,product:{name,slug}}` (newest first). Missing/suspended vendor returns 404. Fetch its products using `/catalog/products?vendorId=<id>`.
 
 ### POST /api/v1/orders/quote
 

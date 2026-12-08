@@ -52,6 +52,7 @@ export const vendorUpdate = z
       .max(180)
       .optional(),
     logo: imageUrl.nullable().optional(),
+    coverImage: imageUrl.nullable().optional(),
     businessType: text.optional(),
     description: z.string().max(5000).optional(),
     city: text.optional(),
