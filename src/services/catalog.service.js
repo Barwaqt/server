@@ -65,6 +65,20 @@ async function reviewStats(productIds) {
     ]),
   );
 }
+// Delivered quantities drive "best seller" ranking on the storefront. Counting
+// only the products on this page keeps listings cheap.
+async function soldStats(productIds) {
+  if (!productIds.length) return new Map();
+  const rows = await db.orderItem.groupBy({
+    by: ["productId"],
+    where: {
+      productId: { in: productIds },
+      vendorOrder: { status: "DELIVERED" },
+    },
+    _sum: { quantity: true },
+  });
+  return new Map(rows.map((row) => [row.productId, row._sum.quantity ?? 0]));
+}
 const variantInclude = { variants: { orderBy: { createdAt: "asc" } } };
 function assertVariantNames(variants) {
   const names = variants.map((variant) => variant.name.trim().toLowerCase());
@@ -283,12 +297,14 @@ export async function products(q) {
     }),
     db.product.count({ where }),
   ]);
-  const stats = await reviewStats(items.map((item) => item.id));
+  const ids = items.map((item) => item.id);
+  const [stats, sold] = await Promise.all([reviewStats(ids), soldStats(ids)]);
   return {
     items: items.map((item) =>
       normalizeProduct({
         ...item,
         ...(stats.get(item.id) ?? { rating: 0, reviewCount: 0 }),
+        soldCount: sold.get(item.id) ?? 0,
       }),
     ),
     total,
