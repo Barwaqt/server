@@ -47,7 +47,8 @@ export async function shift(user, action) {
     });
     assert(
       (collected._sum.codCollectedMinor || 0) ===
-        (remitted._sum.amountMinor || 0),
+        (remitted._sum.amountMinor || 0) ||
+        current.codShortfallApproved,
       409,
       "Outstanding COD must be remitted before ending shift",
     );

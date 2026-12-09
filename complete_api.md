@@ -1309,7 +1309,7 @@ Rider sees own shifts; admin/dispatch see all. Newest 100, no query filters. wor
 
 **Success:** 200; `data: Shift` scalar fields.
 
-action required: start/break/resume/end. Payloads: `{"action":"break"}`, `{"action":"resume"}`, `{"action":"end"}`. start requires no open shift; break requires AVAILABLE; resume requires BREAK. BUSY riders cannot break/resume/end. End requires all collected COD remitted, including earlier shifts. Shift statuses AVAILABLE/BUSY/BREAK/ENDED; assignment updates BUSY automatically.
+action required: start/break/resume/end. Payloads: `{"action":"break"}`, `{"action":"resume"}`, `{"action":"end"}`. start requires no open shift; break requires AVAILABLE; resume requires BREAK. BUSY riders cannot break/resume/end. End requires all collected COD remitted, including earlier shifts, unless finance recorded a partial remittance with `allowShiftEnd: true` during this shift (signalled by `codShortfallApproved: true` on the shift). Shift statuses AVAILABLE/BUSY/BREAK/ENDED; assignment updates BUSY automatically.
 
 ## Finance and settlements
 
@@ -1323,13 +1323,16 @@ action required: start/break/resume/end. Payloads: `{"action":"break"}`, `{"acti
 {
   "riderId": "11111111-1111-4111-8111-111111111111",
   "amountMinor": 130000,
-  "reference": "CASH-20261012-001"
+  "reference": "CASH-20261012-001",
+  "allowShiftEnd": true
 }
 ```
 
 **Success:** 201; `data: Remittance`.
 
 All required: riderId UUID, positive amountMinor, reference text (unique). Amount cannot exceed rider’s outstanding COD. Partial remittances are allowed; delivered orders become cashReceived=true only when the entire outstanding balance is cleared. This records money received; it does not transfer money.
+
+`allowShiftEnd` is optional and defaults to false. Use it for a partial payment when finance accepts the remaining COD shortfall: it sets `codShortfallApproved=true` on the rider’s open shift so the rider can end that shift without remitting the full balance. It does not clear the balance, mark orders cashReceived, or affect future shifts — the outstanding amount stays visible in `/finance/rider-balances`.
 
 ### GET /api/v1/finance/settlements
 
@@ -1580,7 +1583,7 @@ These are scalar response fields, not additional writable fields. Relations appe
 | VendorOrder | `id: String (barwaqt-######)`, `orderId: String (barwaqt-######)`, `vendorId: String`, `status: OrderStatus`, `deliveryOption: EXPRESS | STANDARD`, `deliveryEtaMinutes: Int?`, `subtotalMinor: Int`, `discountMinor: Int`, `deliveryMinor: Int`, `totalMinor: Int`, `commissionMinor: Int`, `payableMinor: Int`, `riderId: String?`, `codCollectedMinor: Int`, `cashReceived: Boolean`, `deliveredAt: DateTime?`, `failureReason: String?`, `latitude: Float?`, `longitude: Float?`, `locationAt: DateTime?`, `settlementId: String?`, `createdAt: DateTime`, `updatedAt: DateTime` |
 | OrderItem | `id: String`, `vendorOrderId: String`, `productId: String`, `name: String`, `unitPriceMinor: Int`, `quantity: Int`, `image: String?` |
 | OrderEvent | `id: String`, `vendorOrderId: String`, `actorId: String`, `status: OrderStatus`, `note: String?`, `createdAt: DateTime` |
-| Shift | `id: String`, `riderId: String`, `status: ShiftStatus`, `startedAt: DateTime`, `endedAt: DateTime?`, `breakStartedAt: DateTime?`, `breakSeconds: Int` |
+| Shift | `id: String`, `riderId: String`, `status: ShiftStatus`, `startedAt: DateTime`, `endedAt: DateTime?`, `breakStartedAt: DateTime?`, `breakSeconds: Int`, `codShortfallApproved: Boolean` |
 | Remittance | `id: String`, `riderId: String`, `amountMinor: Int`, `reference: String`, `receivedBy: String`, `createdAt: DateTime` |
 | Settlement | `id: String`, `vendorId: String`, `amountMinor: Int`, `status: SettlementStatus`, `reference: String?`, `createdBy: String`, `paidAt: DateTime?`, `createdAt: DateTime` |
 | Refund | `id: String`, `vendorOrderId: String`, `amountMinor: Int`, `reason: String`, `reference: String`, `createdBy: String`, `createdAt: DateTime` |
@@ -1616,7 +1619,7 @@ New image uploads return an absolute URL such as `https://api.barwaqt.com/upload
 4. CUSTOMER posts checkout with addressId and a fresh Idempotency-Key. Save parent `data.id` and each `data.vendorOrders[].id` separately (both are `barwaqt-######` numbers). Retry network failures with the same key and payload.
 5. VENDOR reads `/orders`, accepts each child, then marks it ready. RIDER starts a shift. ADMIN/DISPATCHER assigns an available rider to a ready child.
 6. RIDER marks pickup, updates location as needed, uploads a photo of the drop-off (`POST /api/v1/uploads`, kind IMAGE), then delivers with that `/api/media/<id>` URL as proofImage and the exact child totalMinor. For failed deliveries, dispatch retries or returns the child.
-7. FINANCE records COD remittance. Refunds after settlement are carried into future payouts as negative adjustments. Process the settlement, then mark it paid with the actual payment reference. Rider can end the shift after active deliveries and outstanding COD are cleared.
+7. FINANCE records COD remittance. Refunds after settlement are carried into future payouts as negative adjustments. Process the settlement, then mark it paid with the actual payment reference. Rider can end the shift after active deliveries are complete and COD is cleared, or once finance records a partial remittance with `allowShiftEnd: true` for that shift.
 
 ### curl examples
 
@@ -1996,7 +1999,7 @@ ADMIN or FINANCE. No body. Returns `data: {eligibleCount, awaitingPaymentCount, 
 
 ### GET /api/v1/finance/rider-balances
 
-ADMIN or FINANCE. No body. Returns `data: [{id, firstName, lastName, collectedMinor, receivedMinor, outstandingMinor}]`. Amounts are minor PKR units; outstanding is collected COD minus recorded remittances, across all vendors. Recording a partial remittance does not unlock individual orders: existing reconciliation rules unlock delivered orders once the rider’s outstanding balance is fully received. A delivery is not proof of platform receipt; administrators must record only money actually received.
+ADMIN or FINANCE. No body. Returns `data: [{id, firstName, lastName, collectedMinor, receivedMinor, outstandingMinor}]`. Amounts are minor PKR units; outstanding is collected COD minus recorded remittances, across all vendors. Recording a partial remittance does not unlock individual orders: existing reconciliation rules unlock delivered orders once the rider’s outstanding balance is fully received. A delivery is not proof of platform receipt; administrators must record only money actually received. A remittance submitted with `allowShiftEnd: true` lets the rider end the current shift despite the remaining balance; the outstanding amount is unchanged.
 
 ## Support contacts and popular searches
 

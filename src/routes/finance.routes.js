@@ -23,7 +23,12 @@ financeRouter.post(
   "/remittances",
   validate(
     z
-      .object({ riderId: id, amountMinor: minor.positive(), reference: text })
+      .object({
+        riderId: id,
+        amountMinor: minor.positive(),
+        reference: text,
+        allowShiftEnd: z.boolean().optional(),
+      })
       .strict(),
   ),
   c.remittance,

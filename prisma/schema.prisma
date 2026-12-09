@@ -360,14 +360,16 @@ model OrderEvent {
 }
 
 model Shift {
-  id             String      @id @default(uuid())
-  riderId        String
-  rider          User        @relation(fields: [riderId], references: [id])
-  status         ShiftStatus @default(AVAILABLE)
-  startedAt      DateTime    @default(now())
-  endedAt        DateTime?
-  breakStartedAt DateTime?
-  breakSeconds   Int         @default(0)
+  id                   String      @id @default(uuid())
+  riderId              String
+  rider                User        @relation(fields: [riderId], references: [id])
+  status               ShiftStatus @default(AVAILABLE)
+  startedAt            DateTime    @default(now())
+  endedAt              DateTime?
+  breakStartedAt       DateTime?
+  breakSeconds         Int         @default(0)
+  // Finance can let a rider end this shift while COD is still outstanding.
+  codShortfallApproved Boolean     @default(false)
 
   @@index([riderId, endedAt])
 }

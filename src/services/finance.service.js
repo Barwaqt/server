@@ -3,6 +3,8 @@ import { db, transaction } from "../config/database.js";
 import { pagination } from "../validators/common.validator.js";
 import { assert } from "../utils/error.js";
 export async function remittance(actor, input) {
+  // Finance may accept a partial payment and still let the rider end their shift.
+  const { allowShiftEnd = false, ...record } = input;
   return transaction(async (tx) => {
     const rider = await tx.user.findFirst({
       where: { id: input.riderId, role: "RIDER" },
@@ -25,8 +27,13 @@ export async function remittance(actor, input) {
       "Amount exceeds outstanding COD",
     );
     const row = await tx.remittance.create({
-      data: { ...input, receivedBy: actor.id },
+      data: { ...record, receivedBy: actor.id },
     });
+    if (allowShiftEnd)
+      await tx.shift.updateMany({
+        where: { riderId: input.riderId, endedAt: null },
+        data: { codShortfallApproved: true },
+      });
     if (input.amountMinor === outstanding)
       await tx.vendorOrder.updateMany({
         where: {
