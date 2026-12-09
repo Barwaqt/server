@@ -107,6 +107,7 @@ adminRouter.get("/staff", validate(staffQuery, "query"), c.staff);
 adminRouter.patch("/staff/:id", validate(staffUpdate), c.updateStaff);
 adminRouter.post("/staff", validate(staff), c.createStaff);
 adminRouter.get("/categories", validate(page, "query"), m.categories);
+adminRouter.get("/categories/roots", m.rootCategories);
 adminRouter.post("/categories", validate(category), m.createCategory);
 adminRouter.post(
   "/categories/reorder",

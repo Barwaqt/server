@@ -1,6 +1,8 @@
 import * as s from "../services/management.service.js";
 export const categories = async (req, res) =>
   res.json({ data: await s.categories(req.input.query) });
+export const rootCategories = async (req, res) =>
+  res.json({ data: await s.rootCategories() });
 export const createCategory = async (req, res) =>
   res
     .status(201)

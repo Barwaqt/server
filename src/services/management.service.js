@@ -29,6 +29,14 @@ export async function categories(q) {
     limit: q.limit,
   };
 }
+// Only top-level categories drive the storefront navigation bar.
+export async function rootCategories() {
+  return db.category.findMany({
+    where: { parentSlug: null },
+    orderBy: [{ position: "asc" }, { name: "asc" }],
+    select: { id: true, name: true, slug: true, parentSlug: true, position: true },
+  });
+}
 export async function saveCategory(user, id, input) {
   return transaction(async (tx) => {
     const current = id ? await tx.category.findUnique({ where: { id } }) : null;
