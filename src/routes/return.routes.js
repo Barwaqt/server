@@ -27,6 +27,11 @@ returnRouter.get(
   validate(page, "query"),
   c.list,
 );
+returnRouter.get(
+  "/:id",
+  roles("CUSTOMER", "VENDOR", "ADMIN", "FINANCE", "DISPATCHER"),
+  c.get,
+);
 returnRouter.post("/", roles("CUSTOMER"), validate(returnCreate), c.create);
 returnRouter.post(
   "/:id/actions",

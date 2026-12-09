@@ -2,35 +2,49 @@ import { db, transaction } from "../config/database.js";
 import { env } from "../config/env.js";
 import { assert } from "../utils/error.js";
 import { pagination } from "../validators/common.validator.js";
+// Same shape as the listing so a detail screen can share the card layout.
+const returnInclude = {
+  vendorOrder: {
+    select: {
+      id: true,
+      vendorId: true,
+      items: true,
+      subtotalMinor: true,
+      discountMinor: true,
+      refunds: true,
+      order: { select: { address: true, paymentMethod: true } },
+    },
+  },
+};
+// Customers see only their own requests and vendors only their own shipments;
+// staff roles see any return.
+function accessScope(user) {
+  if (user.role === "CUSTOMER") return { customerId: user.id };
+  if (user.role === "VENDOR")
+    return { vendorOrder: { vendorId: user.vendor.id } };
+  return {};
+}
 export async function list(user, q) {
-  const where =
-    user.role === "CUSTOMER"
-      ? { customerId: user.id }
-      : user.role === "VENDOR"
-        ? { vendorOrder: { vendorId: user.vendor.id } }
-        : {};
+  const where = accessScope(user);
   const [items, total] = await Promise.all([
     db.returnRequest.findMany({
       where,
       ...pagination(q),
       orderBy: { createdAt: "desc" },
-      include: {
-        vendorOrder: {
-          select: {
-            id: true,
-            vendorId: true,
-            items: true,
-            subtotalMinor: true,
-            discountMinor: true,
-            refunds: true,
-            order: { select: { address: true, paymentMethod: true } },
-          },
-        },
-      },
+      include: returnInclude,
     }),
     db.returnRequest.count({ where }),
   ]);
   return { items, total, page: q.page, limit: q.limit };
+}
+export async function detail(user, id) {
+  const row = await db.returnRequest.findFirst({
+    where: { id, ...accessScope(user) },
+    include: returnInclude,
+  });
+  // Another customer's or vendor's return is reported as missing, not forbidden.
+  assert(row, 404, "Return not found");
+  return row;
 }
 export async function create(user, input) {
   return transaction(async (tx) => {

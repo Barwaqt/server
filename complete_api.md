@@ -2,7 +2,7 @@
 
 This document describes the endpoints implemented in `src/app.js` and `src/routes`, including service-level requirements. It describes the Node API directly; the Next.js authentication proxy has a different cookie-based interface.
 
-Last updated: 2026-12-07.
+Last updated: 2026-12-09.
 
 **Release scope:** This documents the checked-out source, not a verification of the live deployment. Product moderation requires migration `20261025120000_product_moderation` and the corresponding backend release. See [rollout instructions](docs/PRODUCT_REVIEW.md). The moderation contract below is authoritative when using older Postman templates.
 
@@ -97,6 +97,9 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | PUT | `/api/v1/admin/support` | ADMIN |
 | GET | `/api/v1/admin/settings` | ADMIN |
 | PUT | `/api/v1/admin/settings` | ADMIN |
+| GET | `/api/v1/admin/search-terms` | ADMIN |
+| DELETE | `/api/v1/admin/search-terms` | ADMIN |
+| DELETE | `/api/v1/admin/search-terms/:term` | ADMIN |
 | GET | `/api/v1/catalog/categories` | Public |
 | GET | `/api/v1/catalog/brands` | Public |
 | GET | `/api/v1/catalog/products` | Public |
@@ -185,6 +188,7 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | POST | `/api/v1/delivery/slots` | ADMIN, DISPATCHER |
 | PATCH | `/api/v1/delivery/slots/:id` | ADMIN, DISPATCHER |
 | GET | `/api/v1/returns` | CUSTOMER, VENDOR, ADMIN, FINANCE, DISPATCHER |
+| GET | `/api/v1/returns/:id` | CUSTOMER, VENDOR, ADMIN, FINANCE, DISPATCHER |
 | POST | `/api/v1/returns` | CUSTOMER |
 | POST | `/api/v1/returns/:id/actions` | ADMIN, DISPATCHER |
 | POST | `/api/v1/uploads` | ADMIN, Approved VENDOR, RIDER |
@@ -519,7 +523,7 @@ No pagination or separate hierarchy endpoint. Nullable parentSlug describes the 
 
 **Access:** Public.
 
-**Query:** page, limit; optional search (name contains, case-insensitive), city and zone (exact case-insensitive vendor match), categoryId UUID, vendorId UUID. String filters max 100. Optional minPriceMinor/maxPriceMinor (integer 0–100,000,000; min must not exceed max), inStock=true to require stock > 0 (false means no stock restriction), sort=newest/price-asc/price-desc/name (default newest).
+**Query:** page, limit; optional search (name contains, case-insensitive), city and zone (exact case-insensitive vendor match), categoryId UUID, vendorId UUID, brandId UUID. String filters max 100. Optional minPriceMinor/maxPriceMinor (integer 0–100,000,000; min must not exceed max), inStock=true to require stock > 0 (false means no stock restriction), deals=true to return only products with an active discount (`discountPercent` > 0; false or omitted means no restriction), sort=newest/price-asc/price-desc/name/rating/recommended (default newest). `rating` orders by average review score, then review count, then newest. `recommended` uses the same weighted score as top vendors: the rating is pulled towards the 4.2 platform average until the product has enough reviews, then review and delivered-sale counts are added, with sales, rating and newest as tie-breakers. Rating and recommendation sorts rank the whole filtered result before applying page/limit, so `total` and every page are consistent. brandId, categoryId, deals, price, search and inStock filters combine. For the app-side mapping of each filter and sort control, see "Catalog, filters and return detail" under Mobile app integration.
 
 **Body:** None.
 
@@ -1565,6 +1569,28 @@ The server service-account credentials are secret and belong **only in the backe
 
 Read the three `FIREBASE_*` server values from Firebase Console → Project settings → Service accounts → Generate new private key. Without them `pushConfigured()` is false: assignment still succeeds and still writes the in-app notification, but no push is sent and no error is raised. After adding or changing them, restart the API; after changing `NEXT_PUBLIC_*` values, rebuild `rider_web` because they are inlined at build time.
 
+### 6. Catalog, filters and return detail
+
+The app browses the same public catalog as the web storefront, but it should let the server filter and sort instead of loading every page:
+
+| App control | Request |
+|---|---|
+| Barwaqt Recommended | `GET /catalog/products?sort=recommended` |
+| Top rated | `GET /catalog/products?sort=rating` |
+| Brand filter | add `brandId=<brand UUID>` (brands come from `GET /catalog/brands`) |
+| Deals | add `deals=true` (products with any active discount) |
+| Under PKR 100 | add `maxPriceMinor=10000` — prices are in paisa, so PKR 100 is 10,000 |
+| Price range | `minPriceMinor` / `maxPriceMinor` |
+| Search inside results | `search=<text>` (product name, case-insensitive) |
+| City / zone | `city` / `zone` (exact vendor match, case-insensitive) |
+
+- Keep using `page` and `limit` (maximum 100) and read `total` for the result count and "load more". Restart at page 1 whenever a filter or sort changes.
+- `rating` and `recommended` rank the **whole filtered result** on the server before slicing the page, so page 1 is the real top page and `total` is exact. Do not re-sort or re-filter the returned cards in the app: that only sees the loaded page and is why results looked incomplete before.
+- `deals=true` returns every product with an active discount; there is no minimum-percent filter yet. If the UI label is "20% off or more", apply the percentage check per card after loading (the server response includes `discountPercent`), or show all discounted products to keep paging correct.
+- Best sellers is still a client-side ranking: sort by `soldCount` descending, then `rating` and `reviewCount`, over products the app already holds. There is no `sort=best-sellers`; if a sales-weighted order is acceptable, `sort=recommended` also counts delivered sales.
+- Open Return Detail with `GET /returns/:id` (id from `GET /returns`) instead of reusing the list row, so status, note, restocked and refunds are current. Customer scoping is enforced; another customer's return returns 404.
+- Open Order Detail with `GET /orders/:id` for the same reason; the list response is a snapshot and can go stale while the screen stays open.
+
 ## Response field reference
 
 These are scalar response fields, not additional writable fields. Relations appear only where specified in endpoint responses. `?` indicates a nullable value. Datetimes serialize as ISO strings. Creation/update endpoints generally return scalar records without loaded relations.
@@ -1834,6 +1860,11 @@ The selected slot must match the address city/zone, be active and future, and ha
 **Access:** CUSTOMER (own requests), approved VENDOR (own shipments), ADMIN, FINANCE, DISPATCHER (all).
 **Query:** page, limit. Success: 200 paginated ReturnRequest records including vendorOrder with items, subtotalMinor, discountMinor, refunds and order address/paymentMethod. Return record fields: id,vendorOrderId,customerId,reason,status,note,restocked,refundId,createdAt,updatedAt.
 
+### GET /api/v1/returns/:id
+
+**Access:** CUSTOMER (own requests), approved VENDOR (own shipments), ADMIN, FINANCE, DISPATCHER (all).
+**Path:** `id` is the return UUID. No body. Success: 200; a single ReturnRequest with the same `vendorOrder` (items, subtotalMinor, discountMinor, refunds, order address/paymentMethod) returned by the listing, plus the return record fields. Another customer's or vendor's return returns 404 so the API does not reveal it exists; use this instead of reading the return out of a cached list.
+
 ### POST /api/v1/returns
 
 **Access:** CUSTOMER.
@@ -2052,6 +2083,20 @@ Public. Called once when a customer submits the product search box, not on each 
 Trimmed input length 2–100. Success 204, no body. Rate limit 20 submissions per minute per IP (429 when exceeded). Terms are normalized to lowercase, whitespace is collapsed, and an aggregate count is stored. No customer ID is stored with the term. Search counting failures must not block product search.
 
 Homepage publishing now accepts `content.searches.limit` (integer 1–100, default 10) and `content.searches.dynamic` (boolean, default true), alongside enabled/title/terms. Admin `terms` are pinned first, followed by searches ranked by aggregate count with alphabetical tie-breaking. Case-insensitive duplicates are removed, then the limit is applied. Set dynamic=false for admin-only tags. No fabricated tags fill an empty result. Public GET /catalog/homepage returns resolved tags in searches.terms; admin GET /admin/homepage returns only editable pinned terms. Publish using the normal homepage version check.
+
+Learned terms can be pruned so test or unwanted searches stop appearing:
+
+### GET /api/v1/admin/search-terms
+
+ADMIN only. **Query:** page, limit, optional search (term contains, case-insensitive). Success: 200 `data:{items,total,page,limit}`, ordered by count descending then term ascending. Each item is `{term, count, updatedAt}`.
+
+### DELETE /api/v1/admin/search-terms/:term
+
+ADMIN only. Deletes one learned term; the path value is normalized exactly like a recorded search (lowercase, collapsed whitespace), so `%20`-encoded input works. Success: 200 `data:{term,deleted:true}`; a term that is not stored returns 404. Records SEARCH_TERMS_DELETE in the audit log. Pinned homepage terms are not affected.
+
+### DELETE /api/v1/admin/search-terms
+
+ADMIN only. Deletes every learned term. Success: 200 `data:{deleted:<count>}`. Records SEARCH_TERMS_CLEAR in the audit log. Pinned homepage terms are not affected.
 
 Requires migration `20261026120000_search_terms` before deploying this backend release.
 

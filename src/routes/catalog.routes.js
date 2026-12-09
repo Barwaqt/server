@@ -42,7 +42,24 @@ catalogRouter.get(
   c.categoriesFiltered,
 );
 catalogRouter.get("/brands", validate(page, "query"), c.brands);
-catalogRouter.get("/products", validate(page, "query"), c.products);
+// Product listing accepts the shared paging filters plus brand and deal
+// filters. Rating and recommendation sorts are computed from review and order
+// aggregates, which are not stored columns.
+const productQuery = page.extend({
+  brandId: z.uuid().optional(),
+  deals: z.enum(["true", "false"]).optional(),
+  sort: z
+    .enum([
+      "newest",
+      "price-asc",
+      "price-desc",
+      "name",
+      "rating",
+      "recommended",
+    ])
+    .default("newest"),
+});
+catalogRouter.get("/products", validate(productQuery, "query"), c.products);
 catalogRouter.get("/products/:id", c.product);
 
 catalogRouter.get("/vendors", validate(page, "query"), c.vendors);

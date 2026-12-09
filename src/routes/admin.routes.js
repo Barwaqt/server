@@ -11,6 +11,11 @@ import {
   settingsInput,
 } from "../services/settings.service.js";
 import * as customers from "../services/admin-customer.service.js";
+import {
+  searchTerms,
+  deleteSearchTerm,
+  clearSearchTerms,
+} from "../services/search.service.js";
 import * as homepage from "../controllers/homepage.controller.js";
 import { publishHomepage } from "../validators/homepage.validator.js";
 import * as m from "../controllers/management.controller.js";
@@ -75,6 +80,15 @@ adminRouter.get("/settings", async (req, res) =>
 );
 adminRouter.put("/settings", validate(settingsInput), async (req, res) =>
   res.json({ data: await saveSettings(req.user, req.input.body) }),
+);
+adminRouter.get("/search-terms", validate(page, "query"), async (req, res) =>
+  res.json({ data: await searchTerms(req.input.query) }),
+);
+adminRouter.delete("/search-terms", async (req, res) =>
+  res.json({ data: await clearSearchTerms(req.user) }),
+);
+adminRouter.delete("/search-terms/:term", async (req, res) =>
+  res.json({ data: await deleteSearchTerm(req.user, req.params.term) }),
 );
 adminRouter.get("/customers", validate(page, "query"), async (req, res) =>
   res.json({ data: await customers.customers(req.input.query) }),

@@ -80,6 +80,21 @@ async function soldStats(productIds) {
   return new Map(rows.map((row) => [row.productId, row._sum.quantity ?? 0]));
 }
 const variantInclude = { variants: { orderBy: { createdAt: "asc" } } };
+const productCardInclude = {
+  category: true,
+  brand: true,
+  vendor: {
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      logo: true,
+      city: true,
+      zone: true,
+    },
+  },
+  ...variantInclude,
+};
 function assertVariantNames(variants) {
   const names = variants.map((variant) => variant.name.trim().toLowerCase());
   assert(
@@ -221,6 +236,65 @@ export async function categoriesFiltered(input) {
     ),
   }));
 }
+// Rating and recommendation ranks are derived from review and delivered-order
+// aggregates rather than stored columns, so the matching ids are ranked before
+// the requested page of full product rows is loaded.
+async function rankedProducts(where, q) {
+  const matches = await db.product.findMany({
+    where,
+    select: { id: true, createdAt: true },
+  });
+  const ids = matches.map((row) => row.id);
+  const [stats, sold] = await Promise.all([reviewStats(ids), soldStats(ids)]);
+  const ranked = matches.map((row) => {
+    const stat = stats.get(row.id) ?? { rating: 0, reviewCount: 0 };
+    const soldCount = sold.get(row.id) ?? 0;
+    // Same weighting as the "top vendors" ranking: the rating is pulled
+    // towards the 4.2 platform average until a product has enough reviews, so
+    // a single 5-star review cannot outrank a proven seller.
+    const weightedRating = stat.reviewCount
+      ? (stat.rating * stat.reviewCount + 4.2 * 5) / (stat.reviewCount + 5)
+      : 0;
+    return {
+      ...row,
+      rating: stat.rating,
+      reviewCount: stat.reviewCount,
+      soldCount,
+      score: weightedRating * 100 + stat.reviewCount * 2 + soldCount,
+    };
+  });
+  ranked.sort((a, b) =>
+    q.sort === "rating"
+      ? b.rating - a.rating ||
+        b.reviewCount - a.reviewCount ||
+        b.createdAt - a.createdAt
+      : b.score - a.score ||
+        b.soldCount - a.soldCount ||
+        b.rating - a.rating ||
+        b.createdAt - a.createdAt,
+  );
+  const page = ranked.slice((q.page - 1) * q.limit, q.page * q.limit);
+  const rows = page.length
+    ? await db.product.findMany({
+        where: { id: { in: page.map((row) => row.id) } },
+        include: productCardInclude,
+      })
+    : [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return {
+    items: page.map((row) =>
+      normalizeProduct({
+        ...byId.get(row.id),
+        rating: row.rating,
+        reviewCount: row.reviewCount,
+        soldCount: row.soldCount,
+      }),
+    ),
+    total: matches.length,
+    page: q.page,
+    limit: q.limit,
+  };
+}
 export async function products(q) {
   assert(
     q.minPriceMinor === undefined ||
@@ -257,35 +331,35 @@ export async function products(q) {
       ...(q.zone ? { zone: { equals: q.zone, mode: "insensitive" } } : {}),
     },
     ...(q.search ? { name: { contains: q.search, mode: "insensitive" } } : {}),
-    ...(q.categoryId
+    ...(q.brandId ? { brandId: q.brandId } : {}),
+    ...(q.vendorId ? { vendorId: q.vendorId } : {}),
+    // Category and deal filters each need an OR/AND clause, so they are
+    // combined here instead of overwriting each other.
+    ...(q.categoryId || q.deals === "true"
       ? {
-          OR: [
-            { categoryId: { in: categoryIds } },
-            { catalogCategories: { some: { id: q.categoryId } } },
+          AND: [
+            ...(q.categoryId
+              ? [
+                  {
+                    OR: [
+                      { categoryId: { in: categoryIds } },
+                      { catalogCategories: { some: { id: q.categoryId } } },
+                    ],
+                  },
+                ]
+              : []),
+            ...(q.deals === "true" ? [{ discountPercent: { gt: 0 } }] : []),
           ],
         }
       : {}),
-    ...(q.vendorId ? { vendorId: q.vendorId } : {}),
   };
+  if (q.sort === "rating" || q.sort === "recommended")
+    return rankedProducts(where, q);
   const [items, total] = await Promise.all([
     db.product.findMany({
       where,
       ...pagination(q),
-      include: {
-        category: true,
-        brand: true,
-        vendor: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-            logo: true,
-            city: true,
-            zone: true,
-          },
-        },
-        ...variantInclude,
-      },
+      include: productCardInclude,
       orderBy:
         q.sort === "price-asc"
           ? { priceMinor: "asc" }
@@ -520,12 +594,8 @@ export async function topVendors(q = {}) {
   const vendors = await db.vendor.findMany({
     where: {
       status: "APPROVED",
-      ...(q.city
-        ? { city: { equals: q.city, mode: "insensitive" } }
-        : {}),
-      ...(q.zone
-        ? { zone: { equals: q.zone, mode: "insensitive" } }
-        : {}),
+      ...(q.city ? { city: { equals: q.city, mode: "insensitive" } } : {}),
+      ...(q.zone ? { zone: { equals: q.zone, mode: "insensitive" } } : {}),
     },
     select: topVendorSelect,
   });
@@ -599,8 +669,7 @@ export async function topVendors(q = {}) {
             image: normalizeImages(top.images ?? [])[0] ?? null,
           }
         : null,
-      score:
-        weightedRating * 100 + stat.reviewCount * 2 + stat.soldCount,
+      score: weightedRating * 100 + stat.reviewCount * 2 + stat.soldCount,
     };
   });
   ranked.sort(
@@ -610,12 +679,10 @@ export async function topVendors(q = {}) {
       a.name.localeCompare(b.name),
   );
   return {
-    items: ranked
-      .slice(0, limit)
-      .map(({ score, ...vendor }) => {
-        void score;
-        return vendor;
-      }),
+    items: ranked.slice(0, limit).map(({ score, ...vendor }) => {
+      void score;
+      return vendor;
+    }),
   };
 }
 export async function vendor(identifier) {
