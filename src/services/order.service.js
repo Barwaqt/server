@@ -17,6 +17,29 @@ import {
   resolveDeliveryOption,
 } from "../utils/delivery-options.js";
 const ended = ["DELIVERED", "CANCELLED", "RETURNED"];
+// Customer-facing push text for each shipment status.
+const statusCopy = {
+  PREPARING: [
+    "Order accepted",
+    "The vendor accepted order {id} and started preparing it.",
+  ],
+  READY: ["Order ready", "Order {id} is ready for pickup."],
+  ASSIGNED: ["Rider assigned", "A rider is assigned to pick up order {id}."],
+  PICKED_UP: [
+    "Order picked up",
+    "Your rider picked up order {id} and is on the way.",
+  ],
+  DELIVERED: [
+    "Order delivered",
+    "Order {id} was delivered. Thank you for shopping with Barwaqt.",
+  ],
+  CANCELLED: ["Order cancelled", "Order {id} was cancelled."],
+  FAILED: [
+    "Delivery failed",
+    "Delivery of order {id} failed. Support will contact you.",
+  ],
+  RETURNED: ["Order returned", "Order {id} was returned to the vendor."],
+};
 export const WSPAN_THRESHOLD = 2;
 // Orders from customers who have cancelled >= WSPAN_THRESHOLD shipments are
 // flagged isWspan and routed to the separate WSPAN section (admin/vendor).
@@ -567,10 +590,14 @@ async function releaseRider(tx, riderId) {
 }
 export async function assign(actor, id, riderId) {
   let vendorName = "the vendor";
+  let customerId;
   const assigned = await transaction(async (tx) => {
     const order = await tx.vendorOrder.findUnique({
       where: { id },
-      include: { vendor: { select: { name: true, ownerId: true } } },
+      include: {
+        vendor: { select: { name: true, ownerId: true } },
+        order: { select: { customerId: true } },
+      },
     });
     assert(order?.status === "READY", 409, "Only ready orders can be assigned");
     const rider = await tx.user.findFirst({
@@ -594,11 +621,18 @@ export async function assign(actor, id, riderId) {
       },
     });
     vendorName = order.vendor.name;
+    customerId = order.order.customerId;
     await notify(
       tx,
       riderId,
       "New delivery assigned",
       `You have been assigned delivery order ${id}. Collect it from ${order.vendor.name}.`,
+    );
+    await notify(
+      tx,
+      customerId,
+      "Rider assigned",
+      `A rider is assigned to pick up order ${id}.`,
     );
     await notify(
       tx,
@@ -623,9 +657,17 @@ export async function assign(actor, id, riderId) {
     data: { type: "ORDER_ASSIGNED", orderId: id },
     link: "/",
   });
+  await sendPushToUser(customerId, {
+    title: statusCopy.ASSIGNED[0],
+    body: statusCopy.ASSIGNED[1].replace("{id}", id),
+    data: { type: "ORDER_STATUS", orderId: id, status: "ASSIGNED" },
+    link: "/profile",
+  });
   return assigned;
 }
 export async function transition(actor, id, input) {
+  let customerId;
+  let nextStatus;
   const result = await transaction(async (tx) => {
     const order = await tx.vendorOrder.findUnique({
       where: { id },
@@ -777,12 +819,15 @@ export async function transition(actor, id, input) {
     if (["CANCELLED", "RETURNED"].includes(status))
       await syncPayment(tx, order.orderId);
     if (ended.includes(status)) await releaseRider(tx, order.riderId);
+    const copy = statusCopy[status];
     await notify(
       tx,
       order.order.customerId,
-      "Order updated",
-      `Order ${id}: ${status}.`,
+      copy ? copy[0] : "Order updated",
+      copy ? copy[1].replace("{id}", id) : `Order ${id}: ${status}.`,
     );
+    customerId = order.order.customerId;
+    nextStatus = status;
     if (actor.id !== order.vendor.ownerId) {
       await notify(
         tx,
@@ -809,6 +854,13 @@ export async function transition(actor, id, input) {
       data: { actorId: actor.id, action: `ORDER_${status}`, entityId: id },
     });
     return sanitizeOrder(updated);
+  });
+  // Sent after commit so a rolled-back status change never reaches the customer.
+  await sendPushToUser(customerId, {
+    title: statusCopy[nextStatus][0],
+    body: statusCopy[nextStatus][1].replace("{id}", id),
+    data: { type: "ORDER_STATUS", orderId: id, status: nextStatus },
+    link: "/profile",
   });
   return result;
 }

@@ -14,6 +14,7 @@ const deviceToken = z
     platform: z.enum(["WEB", "ANDROID", "IOS"]).default("WEB"),
   })
   .strict();
+notificationRouter.get("/config", c.webConfig);
 notificationRouter.use(authenticate);
 notificationRouter.get("/", c.list);
 notificationRouter.get("/badges", c.badges);

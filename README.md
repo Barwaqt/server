@@ -72,15 +72,19 @@ Access JWTs expire after 15 minutes by default. Refresh tokens are random, hashe
 
 Bearer authentication is used; the API does not set authentication cookies. Store tokens appropriately in your frontend/BFF; never store actual passwords or delivery photos in logs. Browser origins are allowlisted. Helmet, bounded JSON bodies, request IDs, strict validation, password hashing and rate limits are configured. Built-in rate limiting is per process; use a shared store at multi-instance deployment. Configure proxy trust explicitly for your deployment rather than accepting arbitrary forwarded IP headers.
 
-## Rider push notifications (FCM)
+## Push notifications (FCM)
 
-When dispatch assigns a ready order, the API creates the usual in-app notification and sends a Firebase Cloud Messaging push to every device the rider has registered. Delivery is best effort: a missing Firebase config or a provider error never fails the assignment.
+When dispatch assigns a ready order, the API notifies the rider. When the shipment status changes (vendor accepts, ready, rider assigned, picked up, delivered, cancelled, failed, returned), the API notifies the customer. Each push goes by Firebase Cloud Messaging to every device the user has registered. Delivery is best effort: a missing Firebase config or a provider error never fails the order action.
 
-1. In Firebase Console, create/select a project and add a **Web app**. Copy its config into `rider_web/.env` as `NEXT_PUBLIC_FIREBASE_*` (the values are inlined at build time, so rebuild and restart the rider app after changing them).
-2. Enable **Cloud Messaging**, generate a **Web Push certificate** key pair, and set it as `NEXT_PUBLIC_FIREBASE_VAPID_KEY`.
-3. In **Project settings → Service accounts**, generate a key. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` in `server/.env` (keep the quoted `\n` line breaks; the API converts them).
-4. Run `npm run db:migrate` from `server` to create the `DeviceToken` table.
-5. Sign in to the rider app in a browser and press **Enable delivery alerts**. This requests notification permission and registers the FCM token with `POST /api/v1/notifications/devices`.
+Use **one Firebase project** for all apps (customer web, rider web, customer mobile, rider mobile). Inside that project, register each app separately (Web app, Android app, iOS app). The server sends from one service account, and a device token belongs to one user, so the API knows who receives the push.
+
+1. In Firebase Console, create/select a project and add a **Web app** for each web portal (customer and rider).
+2. Enable **Cloud Messaging**, generate a **Web Push certificate** key pair, and set it in `server/.env` as `FIREBASE_WEB_VAPID_KEY` (and `FIREBASE_RIDER_WEB_VAPID_KEY`; the VAPID key is the same project-wide key).
+3. Set both web apps' public config in `server/.env` only: customer as `FIREBASE_WEB_*` and rider as `FIREBASE_RIDER_WEB_*` (API key, auth domain, storage bucket, messaging sender ID, app ID). `web` reads `GET /api/v1/notifications/config` and `rider_web` reads `GET /api/v1/notifications/config?app=rider`. Neither web app keeps Firebase keys in its own env.
+4. In **Project settings → Service accounts**, generate a key. Set `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY` in `server/.env` (keep the quoted `\n` line breaks; the API converts them).
+5. Run `npm run db:migrate` from `server` to create the `DeviceToken` table.
+6. Sign in to the rider app in a browser and press **Enable delivery alerts**. Sign in to the customer app, open Profile → Notifications, and press **Enable order alerts**. Both register the FCM token with `POST /api/v1/notifications/devices`.
+7. For mobile apps (customer and rider), the mobile developer downloads `google-services.json` (Android) or `GoogleService-Info.plist` (iOS) for each app from the same Firebase project and puts it in that app. No other keys are needed in the mobile apps and no extra keys are needed in `server/.env`; the shared sender keys send push to both mobile apps. The apps register their FCM token with `POST /api/v1/notifications/devices` using `platform: "ANDROID"` or `"IOS"` (see `complete_api.md` → Mobile app integration).
 
 Push notifications require HTTPS (localhost is exempt) and a browser that supports service workers. On iOS, web push works only for home-screen web apps on iOS 16.4+.
 

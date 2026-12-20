@@ -63,6 +63,9 @@ export async function sendPushToUser(userId, { title, body, data, link }) {
         body,
         ...(link ? { link } : {}),
       },
+      // High priority helps Android deliver data messages while the app is in
+      // the background. Ignored for web tokens.
+      android: { priority: "high" },
     });
     const stale = response.responses
       .map((result, index) =>

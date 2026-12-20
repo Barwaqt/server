@@ -2,7 +2,7 @@
 
 This document describes the endpoints implemented in `src/app.js` and `src/routes`, including service-level requirements. It describes the Node API directly; the Next.js authentication proxy has a different cookie-based interface.
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-20.
 
 **Release scope:** This documents the checked-out source, not a verification of the live deployment. Product moderation requires migration `20261025120000_product_moderation` and the corresponding backend release. See [rollout instructions](docs/PRODUCT_REVIEW.md). The moderation contract below is authoritative when using older Postman templates.
 
@@ -1443,7 +1443,14 @@ id is notification UUID. Sets readAt; does not return the notification object.
 
 **Success:** 200; `data: {count}`. Removes the token from the caller's devices. Use on sign-out or when the browser token is revoked.
 
-When an order is assigned to a rider, the API writes the in-app notification and sends an FCM push to all of that rider's registered devices (title "New delivery assigned", body naming the order and vendor, data `{type: "ORDER_ASSIGNED", orderId, link}`). Push is best effort and requires the `FIREBASE_*` server variables.
+Push is sent to registered devices in these cases (best effort, requires the `FIREBASE_*` server variables):
+
+- **Rider**: when admin or dispatcher assigns a ready order (title "New delivery assigned", body naming the order and vendor, data `{type: "ORDER_ASSIGNED", orderId, link}`).
+- **Customer**: on every shipment status change — `PREPARING`, `READY`, `ASSIGNED`, `PICKED_UP`, `DELIVERED`, `CANCELLED`, `FAILED`, `RETURNED` (data `{type: "ORDER_STATUS", orderId, status, link}`). The in-app notification uses the same text.
+
+All apps (customer and rider, web and mobile) can share one Firebase project. Backend credentials are per project, so one service account sends to every app in it. Register each app in the same project; the device token itself tells the API which user gets the message.
+
+**Public client config endpoint (no auth):** `GET /api/v1/notifications/config?app=customer|rider` returns `{data: {apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId, vapidKey}}` for the selected web app from the server's `FIREBASE_WEB_*` (customer) or `FIREBASE_RIDER_WEB_*` (rider) variables, or `{data: null}` if not set. The default is `customer`. Both web apps read config from the backend, so they keep no Firebase keys in their own env. These values are public identifiers, not secrets.
 
 ## Mobile app integration (Android / iOS)
 
@@ -1451,7 +1458,9 @@ There is no separate mobile push API. A mobile client uses the same public API a
 
 **Prerequisites**
 
-- The Firebase project used by the app must be the one whose service account is configured on the server (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`). Add `google-services.json` (Android) or `GoogleService-Info.plist` (iOS) from that project to the app.
+- The Firebase project used by the app must be the one whose service account is configured on the server (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`).
+- Create two apps in the same Firebase project: **customer** and **rider** (Android package names, and iOS bundle IDs if needed). The mobile developer downloads `google-services.json` (Android) or `GoogleService-Info.plist` (iOS) for each app from Firebase and puts it in that app. **No other keys are needed in the mobile apps.**
+- All server push keys are in `server/.env` only. The shared service-account keys send push to the customer mobile app, rider mobile app, customer web app and rider web app. The mobile app only registers its FCM token with `POST /api/v1/notifications/devices`.
 - iOS additionally needs an APNs auth key or certificate uploaded in Firebase and the Push Notifications capability enabled in Xcode.
 - All push endpoints require a normal user access token: `Authorization: Bearer <accessToken>` from the login/refresh endpoints. The token must belong to the rider account that admin assigns orders to, because push is sent to that user's devices.
 
@@ -1549,7 +1558,8 @@ Also declare the service in `AndroidManifest.xml` with the `MESSAGING_EVENT` int
 ### 4. Notes and limitations
 
 - Delivery is best effort by design: the assignment succeeds even if FCM fails, and tokens reported as unregistered are deleted from the database automatically.
-- The server sends with default Android priority. During Doze/App Standby, background data delivery may be delayed; if reliable delivery while the app is backgrounded matters, ask the backend to set `android.priority: "high"` (and it should also attach a `notification` block if native auto-display is preferred over app-rendered notifications).
+- The server sends data-only messages with `android.priority: "high"` so Android can deliver them while the app is in the background. During Doze/App Standby, delivery may still be delayed; attach a `notification` block if native auto-display is preferred over app-rendered notifications.
+- Customer apps receive the same data-only format with `type: "ORDER_STATUS"` and `status` set to the new order status. Use `orderId` to open the order screen.
 - The device must be able to reach the API host over HTTPS; the app's `POST /notifications/devices` call needs the same base URL as the other API calls.
 - For React Native/Flutter, the flow is identical: obtain the FCM token from `@react-native-firebase/messaging` or `firebase_messaging`, `POST` it with `platform`, and show a local notification in the background handler.
 
@@ -1562,12 +1572,14 @@ The server service-account credentials are secret and belong **only in the backe
 | `FIREBASE_PROJECT_ID` | `server/.env` | No | Identifies the Firebase project to `firebase-admin`. |
 | `FIREBASE_CLIENT_EMAIL` | `server/.env` | Yes | Service account identity used to send FCM messages. |
 | `FIREBASE_PRIVATE_KEY` | `server/.env` | Yes | Signs the service-account auth; keep it quoted with `\n` escapes. |
-| `google-services.json` | Android app module | No | Public client config so the SDK can obtain an FCM token. |
-| `GoogleService-Info.plist` | iOS app target | No | Public client config so the SDK can obtain an FCM token. |
-| `NEXT_PUBLIC_FIREBASE_*` + VAPID key | `rider_web/.env.local` (rebuild required) | No | Public web client config for the rider portal. |
+| `google-services.json` | Customer Android app module | No | Public client config from the same Firebase project; downloaded by the mobile developer. |
+| `google-services.json` | Rider Android app module | No | Public client config from the same Firebase project; downloaded by the mobile developer. |
+| `GoogleService-Info.plist` | Customer/rider iOS app target | No | Public client config from the same Firebase project; downloaded by the mobile developer. |
+| `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_AUTH_DOMAIN`, `FIREBASE_WEB_STORAGE_BUCKET`, `FIREBASE_WEB_MESSAGING_SENDER_ID`, `FIREBASE_WEB_APP_ID`, `FIREBASE_WEB_VAPID_KEY` | `server/.env` | No | Public customer web client config. Served at `GET /api/v1/notifications/config`; `projectId` comes from `FIREBASE_PROJECT_ID`. VAPID key is project-wide. |
+| `FIREBASE_RIDER_WEB_API_KEY`, `FIREBASE_RIDER_WEB_AUTH_DOMAIN`, `FIREBASE_RIDER_WEB_STORAGE_BUCKET`, `FIREBASE_RIDER_WEB_MESSAGING_SENDER_ID`, `FIREBASE_RIDER_WEB_APP_ID`, `FIREBASE_RIDER_WEB_VAPID_KEY` | `server/.env` | No | Public rider web client config. Served at `GET /api/v1/notifications/config?app=rider`. |
 | APNs auth key (`.p8`) | Firebase Console → Project settings → Cloud Messaging | Yes | Lets FCM deliver to Apple devices. Not placed in app code or `server/.env`. |
 
-Read the three `FIREBASE_*` server values from Firebase Console → Project settings → Service accounts → Generate new private key. Without them `pushConfigured()` is false: assignment still succeeds and still writes the in-app notification, but no push is sent and no error is raised. After adding or changing them, restart the API; after changing `NEXT_PUBLIC_*` values, rebuild `rider_web` because they are inlined at build time.
+Read the three service-account values (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) from Firebase Console → Project settings → Service accounts → Generate new private key. The `FIREBASE_WEB_*` values come from the customer Web App config, the `FIREBASE_RIDER_WEB_*` values come from the rider Web App config, and the VAPID value comes from Cloud Messaging → Web Push certificates. Without the service-account values `pushConfigured()` is false: assignment still succeeds and still writes the in-app notification, but no push is sent and no error is raised. After adding or changing server values, restart the API. No rebuild of the web apps is needed for key changes because they read the config at runtime.
 
 ### 6. Catalog, filters and return detail
 

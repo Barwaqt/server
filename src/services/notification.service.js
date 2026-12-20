@@ -1,4 +1,40 @@
 import { db } from "../config/database.js";
+import { env } from "../config/env.js";
+// Public Firebase web client config for the customer and rider web apps. These
+// values are public identifiers, not secrets; they are served to the browser at
+// runtime so the web apps keep no Firebase keys in their own environment.
+export const webConfig = (app = "CUSTOMER") => {
+  const rider = app === "RIDER";
+  const apiKey = rider
+    ? env.FIREBASE_RIDER_WEB_API_KEY
+    : env.FIREBASE_WEB_API_KEY;
+  const authDomain = rider
+    ? env.FIREBASE_RIDER_WEB_AUTH_DOMAIN
+    : env.FIREBASE_WEB_AUTH_DOMAIN;
+  const storageBucket = rider
+    ? env.FIREBASE_RIDER_WEB_STORAGE_BUCKET
+    : env.FIREBASE_WEB_STORAGE_BUCKET;
+  const messagingSenderId = rider
+    ? env.FIREBASE_RIDER_WEB_MESSAGING_SENDER_ID
+    : env.FIREBASE_WEB_MESSAGING_SENDER_ID;
+  const appId = rider ? env.FIREBASE_RIDER_WEB_APP_ID : env.FIREBASE_WEB_APP_ID;
+  const vapidKey = rider
+    ? env.FIREBASE_RIDER_WEB_VAPID_KEY || env.FIREBASE_WEB_VAPID_KEY
+    : env.FIREBASE_WEB_VAPID_KEY;
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (!apiKey || !projectId || !messagingSenderId || !appId || !vapidKey) {
+    return null;
+  }
+  return {
+    apiKey,
+    authDomain,
+    projectId,
+    storageBucket,
+    messagingSenderId,
+    appId,
+    vapidKey,
+  };
+};
 export const list = (user) =>
   db.notification.findMany({
     where: { userId: user.id },
