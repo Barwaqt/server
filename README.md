@@ -14,7 +14,7 @@ cp .env.example .env
 
 Edit `.env`: set your PostgreSQL `DATABASE_URL` and a randomly generated `JWT_SECRET` (at least 32 characters). Generate a secret with `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 
-If Docker is available, set `POSTGRES_PASSWORD` in your shell and run `docker compose up -d`; the database is available on **localhost:5433**, database/user `barwaqt`. Update `DATABASE_URL` accordingly. Existing PostgreSQL installations work without Docker.
+Existing PostgreSQL installations work without Docker. To run the API and PostgreSQL in Docker instead, see [Run with Docker](#run-with-docker).
 
 ```sh
 npm run db:generate
@@ -25,6 +25,128 @@ npm run dev
 ```
 
 API: `http://localhost:4000/api/v1`. Health: `/health`; database readiness: `/ready`. Seeding creates one administrator and five categories without overwriting existing passwords. Do not keep seed credentials in shared files.
+
+## Run with Docker
+
+Docker runs the API and PostgreSQL 16 together. The API container is named `barwaqt-server` and listens on port 4000. PostgreSQL is available to tools on your machine at **localhost:5433** (database and user `barwaqt`). No Node.js or PostgreSQL install is needed on your machine.
+
+1. Install Docker Desktop, or Docker Engine with the Compose plugin.
+2. Pull the latest code.
+3. Go to the `server` folder:
+
+   ```sh
+   cd server
+   ```
+
+4. Optional: copy the example environment file and edit the values you need:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   Docker Compose accepts an empty or missing `.env`. It sets `DATABASE_URL` to the `postgres` container automatically, so do not point it at `localhost` for Docker. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) before seeding.
+
+5. Build and start both containers:
+
+   ```sh
+   docker compose up -d --build
+   ```
+
+   The API runs pending database migrations (`prisma migrate deploy`) on every start, then starts the server.
+
+6. Check that the API is ready:
+
+   ```sh
+   docker compose ps
+   curl http://localhost:4000/ready
+   ```
+
+   `docker compose ps` must show `barwaqt-server` and `barwaqt-postgres` as `healthy`. Follow logs with `docker compose logs -f barwaqt-server`.
+
+7. First time only: create the admin user and categories:
+
+   ```sh
+   docker compose exec barwaqt-server npm run db:seed
+   ```
+
+8. Use the API at `http://localhost:4000/api/v1`.
+
+Common commands:
+
+```sh
+# Stop the containers; database and uploads are kept in Docker volumes
+docker compose down
+
+# Stop and delete all Docker data for this project
+docker compose down -v
+
+# Open a shell in the API container
+docker compose exec barwaqt-server sh
+
+# Apply code changes after pulling
+docker compose up -d --build
+```
+
+Uploaded files are stored in the `barwaqt_uploads` volume, and the database is stored in the `barwaqt_postgres` volume. Pushing code does not push data. Do not commit `.env`; it contains secrets.
+
+## Share the image through Docker Hub
+
+The developer does not need Node.js, npm, PostgreSQL or the source code. They only need Docker. The image contains the API, Node.js and all npm packages. PostgreSQL is also a Docker image, so Docker pulls it too.
+
+### One time: publish the image (you)
+
+1. Create a free account at https://hub.docker.com.
+2. Log in on your machine:
+
+   ```sh
+   docker login
+   ```
+
+3. Go to the `server` folder and build the image:
+
+   ```sh
+   cd server
+   docker build -t anisuli/barwaqt-server:latest .
+   ```
+
+4. Push the image to Docker Hub:
+
+   ```sh
+   docker push anisuli/barwaqt-server:latest
+   ```
+
+5. Send `docker-compose.deploy.yml` to the other developer. They do not need Git or the source code. You can also put it in a chat message.
+
+Run these two commands again after every code change to publish a new image.
+
+### On the other developer's machine
+
+1. Install Docker Desktop (or Docker Engine with Compose). Nothing else.
+2. Save `docker-compose.deploy.yml` in a folder.
+3. Open a terminal in that folder and run:
+
+   ```sh
+   docker compose -f docker-compose.deploy.yml up -d
+   ```
+
+   Docker downloads the API image and the PostgreSQL image by itself. No Node.js, no npm and no database install are needed.
+4. Check: `curl http://localhost:4000/ready` must return `{"status":"ready"}`.
+5. First time only, create the admin user and categories. For this step, create a `.env` file next to the compose file with `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters), then run:
+
+   ```sh
+   docker compose -f docker-compose.deploy.yml exec barwaqt-server npm run db:seed
+   ```
+
+   You can also set the other settings from `.env.example` in that `.env` file if they are needed (for example Firebase or SMTP keys).
+6. API address: `http://localhost:4000/api/v1`. Database from their machine: `localhost:5433`, user and database `barwaqt`.
+7. To update later, after you push a new image:
+
+   ```sh
+   docker compose -f docker-compose.deploy.yml pull
+   docker compose -f docker-compose.deploy.yml up -d
+   ```
+
+If the Docker Hub repository is private, the other developer must run `docker login` first. Database data and uploads stay in that developer's own Docker volumes. They are not part of the image.
 
 ## Architecture
 

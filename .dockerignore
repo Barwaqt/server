@@ -1,0 +1,14 @@
+node_modules
+.env
+.env.*
+coverage
+.git
+.github
+uploads
+tests
+docs
+postman
+scripts
+.email-preview
+.freebuff
+.seed-vendor.local.json
