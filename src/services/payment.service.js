@@ -1,11 +1,35 @@
 import { db, transaction } from "../config/database.js";
 import { assert } from "../utils/error.js";
 import { pagination } from "../validators/common.validator.js";
+import { isOnline, onlineMethods } from "./gateway.service.js";
+const ONLINE_TITLE = { EASYPAISA: "Easypaisa", JAZZCASH: "JazzCash" };
 export async function accounts(admin = false) {
-  return db.paymentAccount.findMany({
+  const rows = await db.paymentAccount.findMany({
     where: admin ? {} : { active: true },
     orderBy: { method: "asc" },
   });
+  if (admin) return rows;
+  // A gateway that is switched on and configured is offered as a method even
+  // when no manual collection account exists for it.
+  const online = await onlineMethods();
+  return [
+    ...rows.map((row) => ({ ...row, online: false })),
+    ...online
+      .filter((method) => !rows.some((row) => row.method === method))
+      .map((method) => ({
+        id: "online-" + method,
+        method,
+        accountTitle: ONLINE_TITLE[method] + " online payment",
+        accountNumber: "",
+        bankName: "",
+        instructions:
+          "You are redirected to the " +
+          ONLINE_TITLE[method] +
+          " secure page to pay the exact order total.",
+        active: true,
+        online: true,
+      })),
+  ].sort((a, b) => a.method.localeCompare(b.method));
 }
 export async function saveAccount(user, input) {
   return transaction(async (tx) => {
@@ -26,6 +50,23 @@ export async function saveAccount(user, input) {
 }
 export async function createPayment(tx, order, method) {
   if (method === "COD") return;
+  if (await isOnline(method, tx)) {
+    await tx.payment.create({
+      data: {
+        orderId: order.id,
+        method,
+        amountMinor: order.totalMinor,
+        status: "AWAITING_ONLINE",
+        gateway: method,
+        accountSnapshot: {
+          gateway: method,
+          online: true,
+          reference: "",
+        },
+      },
+    });
+    return;
+  }
   const account = await tx.paymentAccount.findUnique({ where: { method } });
   assert(account?.active, 503, "This payment method is not configured");
   const { id, active, updatedAt, ...snapshot } = account;
@@ -50,6 +91,7 @@ export async function list(user, q) {
       orderBy: { createdAt: "desc" },
       include: {
         submissions: { orderBy: { createdAt: "desc" } },
+        attempts: { orderBy: { createdAt: "desc" } },
         order: {
           select: {
             id: true,
@@ -82,6 +124,13 @@ export async function submit(user, orderId, input) {
     });
     assert(payment, 404, "Payment not found");
     assert(!payment.verifiedAt, 409, "Payment is already verified");
+    assert(
+      !payment.gateway,
+      409,
+      "Pay this order on the " +
+        payment.method +
+        " page instead of submitting a transfer reference",
+    );
     const previous = await tx.paymentSubmission.findUnique({
       where: {
         method_reference: {

@@ -1,4 +1,4 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import { authenticate, roles } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
@@ -12,7 +12,25 @@ paymentRouter.param("id", (req, res, next, id) => {
   anyId.parse(id);
   next();
 });
+// Easypaisa and JazzCash post the payment result here as a form. The route is
+// public and must stay before the auth guard.
+const providerBody = express.urlencoded({ extended: false, limit: "64kb" });
+paymentRouter.get("/gateway/callback/:gateway", c.callback);
+paymentRouter.post("/gateway/callback/:gateway", providerBody, c.callback);
 paymentRouter.use(authenticate);
+paymentRouter.get("/gateways", roles("ADMIN", "FINANCE"), c.listGateways);
+paymentRouter.put(
+  "/gateways/:gateway",
+  roles("ADMIN"),
+  validate(v.gatewayToggle),
+  c.saveGateway,
+);
+paymentRouter.post(
+  "/orders/:id/gateway",
+  roles("CUSTOMER"),
+  validate(v.gatewayStart),
+  c.startGateway,
+);
 paymentRouter.get(
   "/accounts",
   roles("CUSTOMER", "ADMIN", "FINANCE"),

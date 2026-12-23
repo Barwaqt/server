@@ -552,13 +552,42 @@ model Payment {
   amountMinor     Int
   status          String              @default("AWAITING_TRANSFER")
   accountSnapshot Json
+  // Set when the customer paid on the gateway hosted page instead of a manual
+  // transfer. Status is AWAITING_ONLINE, PAID, FAILED or CANCELLED.
+  gateway         String?
   verifiedAt      DateTime?
   verifiedBy      String?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
   submissions     PaymentSubmission[]
+  attempts        GatewayAttempt[]
 
   @@index([status, createdAt])
+}
+
+// On/off switch for each online gateway. Credentials stay in server/.env.
+model PaymentGateway {
+  gateway   String   @id
+  enabled   Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+// One row per trip to the gateway page, so a failed attempt can be retried and
+// the provider callback can be matched to the exact order and amount.
+model GatewayAttempt {
+  id           String   @id @default(uuid())
+  paymentId    String
+  payment      Payment  @relation(fields: [paymentId], references: [id])
+  gateway      String
+  txnRef       String   @unique
+  amountMinor  Int
+  status       String   @default("PENDING")
+  responseCode String   @default("")
+  responseNote String   @default("")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([paymentId, createdAt])
 }
 
 model PaymentSubmission {

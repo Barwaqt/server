@@ -43,6 +43,17 @@ const schema = z.object({
   FIREBASE_RIDER_WEB_VAPID_KEY: z.string().default(""),
   WEB_URL: z.url().default("http://localhost:3000"),
   VENDOR_WEB_URL: z.url().default("http://localhost:3001"),
+  // Online payment gateways. Keys live only here; the admin site shows which
+  // ones are set and lets staff switch a gateway on or off.
+  PAYMENT_CALLBACK_URL: z.union([z.url(), z.literal("")]).default(""),
+  JAZZCASH_MODE: z.enum(["SANDBOX", "LIVE"]).default("SANDBOX"),
+  JAZZCASH_MERCHANT_ID: z.string().default(""),
+  JAZZCASH_PASSWORD: z.string().default(""),
+  JAZZCASH_INTEGRITY_SALT: z.string().default(""),
+  EASYPAISA_MODE: z.enum(["SANDBOX", "LIVE"]).default("SANDBOX"),
+  EASYPAISA_STORE_ID: z.string().default(""),
+  EASYPAISA_EMAIL: z.string().default(""),
+  EASYPAISA_HASH_KEY: z.string().default(""),
   NODE_ENV: z
     .enum(["development", "test", "production"])
     .default("development"),

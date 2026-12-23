@@ -187,6 +187,10 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | GET | `/api/v1/payments` | CUSTOMER, ADMIN, FINANCE |
 | POST | `/api/v1/payments/orders/:id/submissions` | CUSTOMER |
 | POST | `/api/v1/payments/submissions/:id/review` | ADMIN, FINANCE |
+| GET | `/api/v1/payments/gateways` | ADMIN, FINANCE |
+| PUT | `/api/v1/payments/gateways/:gateway` | ADMIN |
+| POST | `/api/v1/payments/orders/:id/gateway` | CUSTOMER |
+| POST | `/api/v1/payments/gateway/callback/:gateway` | Public (provider post back) |
 | GET | `/api/v1/delivery/slots` | CUSTOMER, ADMIN, DISPATCHER |
 | POST | `/api/v1/delivery/slots` | ADMIN, DISPATCHER |
 | PATCH | `/api/v1/delivery/slots/:id` | ADMIN, DISPATCHER |
@@ -741,7 +745,7 @@ Delivery option: `deliveryOption` is optional and defaults to `STANDARD`. `EXPRE
 
 WSPAN flag: at checkout the server counts the customer's cancelled child orders (`VendorOrder.status = CANCELLED`). If the count is 2 or more, the new parent order is flagged `isWspan: true` with `cancelledShipments` set to that count, routing it to the separate WSPAN section (see `GET /api/v1/orders` `section` filter); otherwise `isWspan: false`. The flag is decided server-side from cancellation history at checkout time — the request payload is unchanged, and no client can set it. Existing orders keep their flag; cancelling an order after checkout does not re-flag it.
 
-Required header: `Idempotency-Key: checkout-20261012-001` (8–100 letters, digits, hyphen or underscore). addressId required; optional productIds is an array of 1–100 product UUIDs from the authenticated customer’s cart (omit to purchase the entire cart); couponCode optional max 30; paymentMethod defaults COD. BANK_TRANSFER/JAZZCASH/EASYPAISA use configured active platform transfer accounts and require admin verification; disabled methods and CARD return 503. See Central platform payments. Uses the server cart (1–100 distinct products), owned address, current prices/stock. Customers can purchase products from any vendor nationwide across Pakistan without city or zone restrictions. Reserves stock, applies coupon and configured delivery fee, splits into one child order per vendor, and removes only purchased cart items atomically; unchecked items remain. Retry the identical payload with the same key; changed payload returns 409. Start a new purchase with a new key. No delivery code is generated: riders confirm delivery with an uploaded photo.
+Required header: `Idempotency-Key: checkout-20261012-001` (8–100 letters, digits, hyphen or underscore). addressId required; optional productIds is an array of 1–100 product UUIDs from the authenticated customer’s cart (omit to purchase the entire cart); couponCode optional max 30; paymentMethod defaults COD. JAZZCASH/EASYPAISA pay online on the provider page when the gateway is enabled and configured (payment stays AWAITING_ONLINE until the callback, and the order cannot be accepted before that); otherwise they use the configured active platform transfer account and require admin verification. BANK_TRANSFER always uses the manual transfer path. Disabled methods and CARD return 503. See Central platform payments. Uses the server cart (1–100 distinct products), owned address, current prices/stock. Customers can purchase products from any vendor nationwide across Pakistan without city or zone restrictions. Reserves stock, applies coupon and configured delivery fee, splits into one child order per vendor, and removes only purchased cart items atomically; unchecked items remain. Retry the identical payload with the same key; changed payload returns 409. Start a new purchase with a new key. No delivery code is generated: riders confirm delivery with an uploaded photo.
 
 ### GET /api/v1/orders
 
@@ -1837,7 +1841,7 @@ Product IDs must already be in this customer's cart. Omitting `productIds` uses 
 
 Same payload validation as checkout: addressId required; productIds optionally selects 1–100 cart product UUIDs; couponCode optional; paymentMethod defaults COD. The result advertises COD plus configured active platform transfer methods. Unsupported/unconfigured methods fail at checkout.
 
-**Success:** 200; `data: {currency:"PKR", paymentMethods:["COD"], addressId, subtotalMinor, discountMinor, deliveryMinor, totalMinor, deliveryOption, deliveryEtaMinutes, deliveryLabel, deliveryOptions, vendorOrders, isWspan, cancelledShipments, section}` where `section` is `"wspan"` or `"regular"` — the section this checkout would be flagged into (see checkout).
+**Success:** 200; `data: {currency:"PKR", paymentMethods, addressId, subtotalMinor, discountMinor, deliveryMinor, totalMinor, deliveryOption, deliveryEtaMinutes, deliveryLabel, deliveryOptions, vendorOrders, isWspan, cancelledShipments, section}` where `section` is `"wspan"` or `"regular"` — the section this checkout would be flagged into (see checkout). `paymentMethods` lists `COD` plus each enabled payment method: a wallet whose gateway is enabled and configured appears once as an online method, otherwise it appears only as a manual method after an admin activates its platform account (see Online payment gateways).
 
 `deliveryOptions` is the list this basket may choose from: `[{option:"EXPRESS", etaMinutes, label, feeMinor}]` only when every product in the basket offers express, plus `{option:"STANDARD", etaMinutes, label, feeMinor}`. ETAs are the slowest product's for the order, and `label` is ready-to-display text such as `Express delivery within 2 hours`. `feeMinor` is the admin-configured charge for that speed. `deliveryOption` echoes the requested option (defaults `STANDARD`) with its `deliveryEtaMinutes`/`deliveryLabel`; requesting `EXPRESS` for a basket that does not support it returns 422. `deliveryMinor` is the fee for the selected option.
 
@@ -2066,7 +2070,7 @@ Administrative vendor updates also accept `city` and `zone` text fields on PATCH
 
 All funds belong to Barwaqt's collection flow. Customer bank/JazzCash/Easypaisa transfers go to platform accounts configured by ADMIN; vendors cannot configure destinations or verify payments. COD is collected by the rider and remitted to the platform through finance remittances. Vendor settlements are separate payouts after delivery, payment reconciliation, commission and refund adjustments.
 
-The implemented bank and wallet flow is **manual transfer plus admin verification**, not an automatic merchant gateway. No wallet credentials or card details are collected. Payment methods are enabled only after an admin configures and activates the actual platform collection account. COD remains available. CARD remains unavailable (503 at checkout).
+Bank and wallet payments work in two ways: **manual transfer plus admin verification** (account configured here), or **online gateway** (Easypaisa or JazzCash hosted page), see Online payment gateways. No card details are collected by Barwaqt. A manual method is enabled only after an admin configures and activates the platform collection account. A gateway is enabled only after its keys exist in `server/.env` and an admin switches it on. COD remains available. CARD remains unavailable (503 at checkout).
 
 ### GET /api/v1/payments/accounts
 
@@ -2559,3 +2563,97 @@ Any nonempty subset of name, slug, image and description, with the same validati
 Vendor product create and update accept an optional nullable `brandId` (UUID of an existing brand); send `null` to clear it. Product responses from `/catalog/products`, `/catalog/products/:id` and `/vendor/products` include `brandId` and the related `brand` object. `/admin/products` includes the `brandId` scalar but not the joined brand object. Changing `brandId` follows the same moderation reset rules as other listing content.
 
 
+
+## Online payment gateways: Easypaisa and JazzCash (2026-12-23)
+
+A customer can pay the whole order total on the provider's own secure page. Barwaqt never sees or stores card or wallet PIN data. The provider sends the result back to this API, the API checks the amount and the reference, and the order is released to the vendors automatically. Staff do not verify these payments by hand.
+
+Each wallet has two possible modes, and one mode wins:
+
+1. **Online gateway** – the gateway is switched on in Admin → Payments and all of its keys are set in `server/.env`. The order is created with `AWAITING_ONLINE`; the customer is sent to the provider page.
+2. **Manual transfer** – the gateway is off or not configured. The order is created with `AWAITING_TRANSFER`; the customer transfers money and submits a reference, as described in Central platform payments.
+
+### Keys in server/.env
+
+| Variable | Used for |
+| --- | --- |
+| `JAZZCASH_MODE` | `SANDBOX` or `LIVE` (default `SANDBOX`) |
+| `JAZZCASH_MERCHANT_ID` | Merchant id from JazzCash |
+| `JAZZCASH_PASSWORD` | Merchant password from JazzCash |
+| `JAZZCASH_INTEGRITY_SALT` | Integrity salt used to sign each request |
+| `EASYPAISA_MODE` | `SANDBOX` or `LIVE` (default `SANDBOX`) |
+| `EASYPAISA_STORE_ID` | Store id from Easypaisa |
+| `EASYPAISA_EMAIL` | Email address sent on the Easypaisa page |
+| `EASYPAISA_HASH_KEY` | Hash key from Easypaisa (16, 24 or 32 characters) |
+| `PUBLIC_API_URL` | Used to build the callback URL (`https://api.example.com/api/v1`) |
+| `PAYMENT_CALLBACK_URL` | Optional full override of the callback URL |
+
+After you edit `.env`, run `pm2 restart barwaqt-api --update-env`. Then open Admin → Payments → Online payment gateways: each row shows its mode, the callback URL to register with the provider, every key name with `set` or `missing`, and a Turn on / Turn off button. A gateway with a missing key cannot be turned on (422).
+
+Provider endpoints used (chosen by `*_MODE`):
+
+- JazzCash sandbox `https://sandbox.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction`, live `https://payments.jazzcash.com.pk/ApplicationAPI/API/Payment/DoTransaction`.
+- Easypaisa sandbox `https://easypaystg.easypaisa.com.pk/easypay/Index.jsf`, live `https://easypay.easypaisa.com.pk/easypay/Index.jsf`.
+
+### GET /api/v1/payments/gateways
+
+**Access:** ADMIN, FINANCE. **Body:** None.
+**Success:** 200; array of `{gateway,label,enabled,configured,mode,callbackUrl,env}`. `env` is a list of `{name,set}` and never contains key values.
+
+### PUT /api/v1/payments/gateways/:gateway
+
+**Access:** ADMIN. **gateway:** `JAZZCASH` or `EASYPAISA`.
+
+```json
+{"enabled":true}
+```
+
+Turns the hosted page on or off for that wallet. `enabled` boolean required, unknown fields rejected. Enabling a gateway whose keys are missing returns 422. Audited as PAYMENT_GATEWAY_UPDATED. Success: 200 `{gateway,enabled,updatedAt}`.
+
+### POST /api/v1/payments/orders/:id/gateway
+
+**Access:** CUSTOMER. **id:** parent order number (`barwaqt-######`).
+
+```json
+{"method":"JAZZCASH"}
+```
+
+Starts or retries an online payment for an owned order. `method` is `JAZZCASH` or `EASYPAISA` and must equal the order's payment method. Allowed only while the payment is `AWAITING_ONLINE` or `FAILED`. Creates one GatewayAttempt with a unique `txnRef` (max 20 characters) and leaves the payment at `AWAITING_ONLINE`. Success: 200 `{gateway,mode,txnRef,amountMinor,formMethod,url,fields}`. The browser must build a form with `fields` and post it to `url` (the customer web app does this automatically after checkout). Repeated calls create a new attempt, so a failed payment can be retried.
+
+### POST /api/v1/payments/gateway/callback/:gateway
+
+**Access:** public, form encoded or query string, no auth. This is the `postBackURL` given to the provider.
+
+JazzCash sends its `pp_*` fields back with `pp_ResponseCode` and `pp_SecureHash`. The API recomputes the HMAC-SHA256 signature from `JAZZCASH_INTEGRITY_SALT` and rejects a mismatch. Easypaisa sends `orderRefNum`, `amount` and `status`; the amount and the stored attempt are checked. The amount is compared with `GatewayAttempt.amountMinor` (JazzCash reports paisa, Easypaisa reports PKR with decimals).
+
+Results:
+
+- Code `000` and the amount matches: attempt `PAID`, payment `PAID`, `verifiedAt` set, `cashReceived` set for the child orders, vendors are told the order is ready for acceptance, the customer gets a notification. Repeated callbacks are idempotent.
+- Code `000` but a different amount: attempt `MISMATCH`, payment `UNDER_REVIEW`. Staff must check the provider portal and settle or refund manually.
+- Any other code: attempt `FAILED`, payment `FAILED`, customer is told to try again.
+
+The API always answers with a 303 redirect to `<WEB_URL>/profile?payment=<status>&order=<orderId>`; unknown references log `[gateway] callback ... unknown reference` and redirect with `payment=UNKNOWN`.
+
+### Statuses and reporting
+
+Payment status adds `AWAITING_ONLINE` and `FAILED` to the existing list, and `GET /api/v1/payments` accepts both in `status`. Online rows have `gateway` set and an `accountSnapshot` of `{gateway,mode,reference}` instead of an account title and number; they have no manual submissions, so `POST /payments/orders/:id/submissions` returns 409 for them. `attempts` (id, status, responseCode, responseNote, createdAt) is included for staff diagnosis.
+
+Auto-paid online orders follow the same fulfilment rules as verified transfers: vendor accept needs the paid state, prepaid delivery needs `cashCollectedMinor` 0, and a cancelled or returned shipment still needs a finance refund.
+
+### Test steps
+
+1. Set sandbox keys, keep both `*_MODE=SANDBOX`, restart the API, and turn the gateway on in the admin site.
+2. `GET /api/v1/payments/gateways` must show `configured:true` and a `callbackUrl` that the provider can reach from the internet.
+3. Register that callback URL in the provider merchant portal (JazzCash: Return URL; Easypaisa: post back URL, or use the value the admin page shows).
+4. Place a customer order with that method. The order must be `AWAITING_ONLINE` and the browser must land on the provider page.
+5. Pay with the sandbox test wallet. The provider posts back, `pm2 logs barwaqt-api` shows `[gateway] callback ... status=PAID`, and the order appears as PAID in Admin → Payments and in the customer's Account → Payments.
+
+### Troubleshooting
+
+| Symptom | Cause |
+| --- | --- |
+| Gateway cannot be turned on (422) | A key is missing or `EASYPAISA_HASH_KEY` is not 16/24/32 characters, or no callback URL can be built |
+| Checkout shows the method as unavailable | Gateway is off, not configured, or restart was skipped after the `.env` edit |
+| Provider page shows an error page | Store id, merchant id, password or hash key does not match the mode (sandbox vs live) |
+| Payment stays AWAITING_ONLINE | The provider cannot reach the callback URL, or the result went to another host; check `[gateway] callback` logs |
+| Attempt MISMATCH | The amount charged does not equal the order total |

@@ -1,6 +1,7 @@
 import { categoryDiscount } from "../utils/coupon-discount.js";
 import { descendantCategoryIds } from "../utils/category-tree.js";
 import { createPayment, syncPayment } from "./payment.service.js";
+import { onlineMethods } from "./gateway.service.js";
 import { reserveSlot, releaseCancelledSlot } from "./delivery.service.js";
 import { db, transaction } from "../config/database.js";
 import { deliveryFeesMinor } from "./settings.service.js";
@@ -254,12 +255,17 @@ export async function quote(user, input) {
       currency: "PKR",
       paymentMethods: [
         "COD",
-        ...(
-          await tx.paymentAccount.findMany({
-            where: { active: true },
-            select: { method: true },
-          })
-        ).map((a) => a.method),
+        ...new Set([
+          // Online gateways that are switched on and configured, plus manual
+          // collection accounts the platform has enabled.
+          ...(await onlineMethods(tx)),
+          ...(
+            await tx.paymentAccount.findMany({
+              where: { active: true },
+              select: { method: true },
+            })
+          ).map((a) => a.method),
+        ]),
       ],
       addressId: p.address.id,
       deliverySlot: p.deliverySlot,
