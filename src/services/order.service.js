@@ -591,6 +591,12 @@ async function releaseRider(tx, riderId) {
 export async function assign(actor, id, riderId) {
   let vendorName = "the vendor";
   let customerId;
+  console.log("[assign] start", {
+    orderId: id,
+    riderId,
+    actorId: actor?.id,
+    actorRole: actor?.role,
+  });
   const assigned = await transaction(async (tx) => {
     const order = await tx.vendorOrder.findUnique({
       where: { id },
@@ -599,13 +605,27 @@ export async function assign(actor, id, riderId) {
         order: { select: { customerId: true } },
       },
     });
+    console.log("[assign] order lookup", {
+      orderId: id,
+      found: Boolean(order),
+      status: order?.status,
+    });
     assert(order?.status === "READY", 409, "Only ready orders can be assigned");
     const rider = await tx.user.findFirst({
       where: { id: riderId, role: "RIDER", active: true },
     });
+    console.log("[assign] rider lookup", {
+      riderId,
+      found: Boolean(rider),
+      active: rider?.active,
+    });
     assert(rider, 404, "Rider not found");
     const shift = await tx.shift.findFirst({
       where: { riderId, endedAt: null, status: "AVAILABLE" },
+    });
+    console.log("[assign] shift lookup", {
+      riderId,
+      availableShiftFound: Boolean(shift),
     });
     assert(shift, 409, "Rider must be on an available shift");
     await tx.shift.update({
@@ -651,12 +671,19 @@ export async function assign(actor, id, riderId) {
     return sanitizeOrder(result);
   });
   // Sent after commit so a rolled-back assignment never reaches the rider.
+  console.log("[assign] committed, sending push to rider", {
+    orderId: id,
+    riderId,
+    customerId,
+    vendorName,
+  });
   await sendPushToUser(riderId, {
     title: "New delivery assigned",
     body: `You have been assigned delivery order ${id}. Collect it from ${vendorName}.`,
     data: { type: "ORDER_ASSIGNED", orderId: id },
     link: "/",
   });
+  console.log("[assign] sending push to customer", { orderId: id, customerId });
   await sendPushToUser(customerId, {
     title: statusCopy.ASSIGNED[0],
     body: statusCopy.ASSIGNED[1].replace("{id}", id),

@@ -48,8 +48,8 @@ export const markRead = (user, id) =>
   });
 // FCM tokens are unique per browser/app install; upsert so a token that was
 // previously linked to another account follows the current signed-in user.
-export const registerDevice = (user, input) =>
-  db.deviceToken.upsert({
+export const registerDevice = async (user, input) => {
+  const record = await db.deviceToken.upsert({
     where: { token: input.token },
     create: {
       token: input.token,
@@ -58,6 +58,14 @@ export const registerDevice = (user, input) =>
     },
     update: { userId: user.id, platform: input.platform },
   });
+  console.log("[push] device registered", {
+    userId: user.id,
+    role: user.role,
+    platform: input.platform,
+    token: `${String(input.token).slice(0, 12)}...`,
+  });
+  return record;
+};
 export const unregisterDevice = (user, token) =>
   db.deviceToken.deleteMany({ where: { token, userId: user.id } });
 // Actionable counts for sidebar badges, scoped to the caller's role.
