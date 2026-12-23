@@ -2,7 +2,7 @@
 
 This document describes the endpoints implemented in `src/app.js` and `src/routes`, including service-level requirements. It describes the Node API directly; the Next.js authentication proxy has a different cookie-based interface.
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-23.
 
 **Release scope:** This documents the checked-out source, not a verification of the live deployment. Product moderation requires migration `20261025120000_product_moderation` and the corresponding backend release. See [rollout instructions](docs/PRODUCT_REVIEW.md). The moderation contract below is authoritative when using older Postman templates.
 
@@ -11,6 +11,8 @@ Last updated: 2026-12-20.
 Import [the complete Postman collection](postman/Barwaqt.postman_collection.json) and [the local environment template](postman/Barwaqt.local.postman_environment.json). The collection includes endpoint payloads and explicit order-action/shift/settlement examples. Every request includes its contract description, authentication configuration, and JSON payload where needed.
 
 Select an environment, set `baseUrl` to `https://api.barwaqt.com` (without `/api/v1`; collection paths already include it), set your account email/password, and run login. Login/refresh automatically save tokens; selected create requests capture resource IDs. Duplicate environments per role. Read [the Postman/mobile integration guide](postman/README.md) for setup, variables, workflow order and mobile token handling. Do not run the whole collection blindly: many requests mutate data.
+
+For push notifications, read [Mobile app integration](#mobile-app-integration-android--ios) below: it lists the exact FCM message, the app handler, the test steps and how to read the `[push]` server logs.
 
 This file is the human-readable contract; the collection is its importable request companion. Both describe implemented APIs, not unimplemented features. Marketplace and operations additions are included in the corresponding Postman folder; use resourceId for its path placeholders.
 
@@ -175,6 +177,7 @@ Only use query parameters explicitly documented for each endpoint. Several route
 | GET | `/api/v1/finance/refunds` | ADMIN, FINANCE |
 | POST | `/api/v1/finance/orders/:id/refunds` | ADMIN, FINANCE |
 | GET | `/api/v1/notifications` | Authenticated |
+| GET | `/api/v1/notifications/config` | Public |
 | GET | `/api/v1/notifications/badges` | Authenticated |
 | PATCH | `/api/v1/notifications/:id/read` | Authenticated |
 | POST | `/api/v1/notifications/devices` | Authenticated |
@@ -1456,6 +1459,28 @@ All apps (customer and rider, web and mobile) can share one Firebase project. Ba
 
 There is no separate mobile push API. A mobile client uses the same public API as the web clients and the same Firebase project as the server; the server already sends the FCM message, so no push-sending code is written in the app. The app only registers its FCM registration token and displays the message it receives.
 
+### 0. Who does what
+
+| Step | Who does it | Where |
+|---|---|---|
+| Save the service-account keys | Backend | `server/.env` (`FIREBASE_*`) |
+| Send the FCM message | Backend | Already coded in `sendPushToUser()` (`src/services/push.service.js`) |
+| Put the app in the same Firebase project | Mobile developer | `google-services.json` / `GoogleService-Info.plist` |
+| Get the FCM registration token | Mobile app | Firebase SDK |
+| Save the token to the API | Mobile app | `POST /api/v1/notifications/devices` |
+| Show the notification | Mobile app | Background handler + local notification |
+| Ask for notification permission | Mobile app | Runtime prompt, on a user tap |
+
+The backend work is already done. The app must do the last four rows.
+
+**Quick checklist for the mobile developer**
+
+1. The app uses the **same Firebase project** as the server. Check that `projectId` in `google-services.json` is equal to the server's `FIREBASE_PROJECT_ID` (currently `barwaqt`).
+2. After login, read the FCM token and send it to `POST /api/v1/notifications/devices` with `platform: "ANDROID"` or `"IOS"`.
+3. Add a background message handler that reads `title`, `body` and `orderId` from the data and shows a local notification.
+4. Create the Android notification channel and ask for the `POST_NOTIFICATIONS` permission on Android 13+ from a button tap.
+5. Test it: the server must show `[push] device tokens found: 1` (or more) and `FCM response: { successCount: 1, failureCount: 0 }`.
+
 **Prerequisites**
 
 - The Firebase project used by the app must be the one whose service account is configured on the server (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`).
@@ -1505,19 +1530,34 @@ Token refresh (Android): override `onNewToken` in the `FirebaseMessagingService`
 
 ### 2. Message format
 
-The API sends FCM **data-only** messages (no `notification` block). Every value arrives as a string:
+The API sends FCM **data-only** messages (no `notification` block). This is the exact call the server makes to Firebase:
 
 ```json
 {
-  "type": "ORDER_ASSIGNED",
-  "orderId": "<vendorOrder uuid>",
-  "title": "New delivery assigned",
-  "body": "You have been assigned delivery order <short id>. Collect it from <vendor name>.",
-  "link": "/"
+  "tokens": ["<fcm token 1>", "<fcm token 2>"],
+  "data": {
+    "type": "ORDER_ASSIGNED",
+    "orderId": "barwaqt-088544",
+    "title": "New delivery assigned",
+    "body": "You have been assigned delivery order barwaqt-088544. Collect it from <vendor name>.",
+    "link": "/"
+  },
+  "android": { "priority": "high" }
 }
 ```
 
-`link` is the web path used by the rider web app; mobile apps can ignore it or map it to their own order screen using `orderId`. Treat `type` as an open set and ignore types the app does not handle.
+The app receives only the `data` object. Every value arrives as a **string**, including numbers. Do not expect a `notification` key.
+
+| Key | Meaning |
+|---|---|
+| `type` | Event name. Currently `ORDER_ASSIGNED` for riders and `ORDER_STATUS` for customers. Treat it as an open set and ignore types the app does not handle. |
+| `orderId` | Vendor order number in the form `barwaqt-######`. Use it to open the order screen. |
+| `title` | Notification title to show. |
+| `body` | Notification text to show. |
+| `link` | Web path used by the web apps (`/` for riders, `/profile` for customers). A native app can ignore it. |
+| `status` | Customer messages only: the new shipment status (`ASSIGNED`, `PICKED_UP`, and so on). |
+
+A user can have more than one device token. The server sends one message to all of them, so each phone gets its own copy.
 
 Because the message has no `notification` block, the operating system does **not** show it by itself. The app must handle it in a background handler and post a local notification. This is deliberate: it lets each client show exactly one notification and control the text and deep link.
 
@@ -1557,8 +1597,10 @@ Also declare the service in `AndroidManifest.xml` with the `MESSAGING_EVENT` int
 
 ### 4. Notes and limitations
 
+- **`successCount` does not mean the phone showed the notification.** It only means Google accepted the message for that token. A missing background handler, a denied permission or battery saver can still drop it. To prove delivery, look at the phone, not only at the server log.
 - Delivery is best effort by design: the assignment succeeds even if FCM fails, and tokens reported as unregistered are deleted from the database automatically.
 - The server sends data-only messages with `android.priority: "high"` so Android can deliver them while the app is in the background. During Doze/App Standby, delivery may still be delayed; attach a `notification` block if native auto-display is preferred over app-rendered notifications.
+- If the app must show a notification without any background code, ask the backend to add a `notification` block (`{title, body}`) for `ANDROID` and `IOS` tokens. Then the system tray shows the message and the app only handles the tap. The trade-off: the server cannot control duplicates, and `data` must still carry `orderId` for the deep link.
 - Customer apps receive the same data-only format with `type: "ORDER_STATUS"` and `status` set to the new order status. Use `orderId` to open the order screen.
 - The device must be able to reach the API host over HTTPS; the app's `POST /notifications/devices` call needs the same base URL as the other API calls.
 - For React Native/Flutter, the flow is identical: obtain the FCM token from `@react-native-firebase/messaging` or `firebase_messaging`, `POST` it with `platform`, and show a local notification in the background handler.
@@ -1581,7 +1623,58 @@ The server service-account credentials are secret and belong **only in the backe
 
 Read the three service-account values (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) from Firebase Console → Project settings → Service accounts → Generate new private key. The `FIREBASE_WEB_*` values come from the customer Web App config, the `FIREBASE_RIDER_WEB_*` values come from the rider Web App config, and the VAPID value comes from Cloud Messaging → Web Push certificates. Without the service-account values `pushConfigured()` is false: assignment still succeeds and still writes the in-app notification, but no push is sent and no error is raised. After adding or changing server values, restart the API. No rebuild of the web apps is needed for key changes because they read the config at runtime.
 
-### 6. Catalog, filters and return detail
+### 6. Web browser integration (customer and rider web apps)
+
+Both web apps in this repo already do this; these steps are the reference for any new web client.
+
+1. Read the public config from `GET /api/v1/notifications/config?app=customer|rider`. Do not keep Firebase keys in the web app's env.
+2. Ask for permission from a **user tap**, never on page load. Browsers block an automatic prompt.
+3. Register a service worker at `/firebase-messaging-sw.js` and get the token with the `vapidKey` from the config.
+4. Send the token to `POST /api/v1/notifications/devices` with `platform: "WEB"`.
+5. In the service worker, show the notification inside `onBackgroundMessage` (data-only messages are not shown by the browser). In the open page, listen with `onMessage` and show it yourself, so the user gets exactly one.
+
+The web service worker file is generated at `/firebase-messaging-sw.js` and reads the config from the API at runtime. Keep its `dynamic = 'force-dynamic'` export, or the config becomes stale.
+
+### 7. Test the push before you debug the app
+
+1. Sign in as the rider on the phone, so the app registers its token. The server must log `[push] device registered { userId, role: 'RIDER', platform: 'ANDROID', token: '...' }`.
+2. Start an **available shift** for that rider. `POST /orders/:id/assign` returns 409 `Rider must be on an available shift` without one.
+3. Set the order to `READY`, then assign it to that rider from admin or dispatcher.
+4. Watch the server output:
+
+```bash
+pm2 logs barwaqt-api --lines 200 --nostream | grep -E "\[assign\]|\[push\]"
+```
+
+If step 2 or 3 failed, the request never reached the push code. Fix the assign error first.
+
+### 8. Troubleshooting with the server logs
+
+The push path logs every step with the tag `[push]`, and the assign action with `[assign]`. Read the log lines in this order.
+
+| Log line | Meaning | What to do |
+|---|---|---|
+| `[assign] order lookup ... found: false` | The order id does not exist. | Check the id in the admin screen. |
+| `[assign] order lookup ... status: 'PREPARING'` | The order is not `READY`. The API returns 409. | Move the order to `READY` first. |
+| `[assign] rider lookup ... found: false` or `active: false` | Not a rider account, or the account is disabled. | Pick an active rider. |
+| `[assign] shift lookup ... availableShiftFound: false` | The rider has no open `AVAILABLE` shift. The API returns 409. | The rider must start a shift in the app. |
+| `[push] device tokens found: 0` | The user has no saved token. Nothing was sent. | The app never called `POST /notifications/devices`, or called it as another user. |
+| `[push] token previews: [{ platform: 'ANDROID', token: 'ec64GXIARyam...' }]` | Good: tokens exist for the right user. | No action. |
+| `[push] FCM response: { successCount: 2, failureCount: 0 }` | Google accepted both messages. The server side is correct. | Look at the phone: permission, channel, background handler, battery saver. |
+| `[push] ... token ... FAILED: { code: 'messaging/registration-token-not-registered' }` | The token is dead (app reinstalled, data cleared). The server deletes it. | Open the app and sign in again to save a new token. |
+| `[push] ... token ... FAILED: { code: 'messaging/mismatched-credential' }` | The token belongs to another Firebase project than the server keys. | Make the app use the same project as `FIREBASE_PROJECT_ID`. |
+| `[push] ... token ... FAILED: { code: 'messaging/invalid-argument' }` | The token string is malformed. | Register the token again from the SDK. |
+| `[push] FCM is not configured` | One of `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` is missing. | Add them to `server/.env`, then `pm2 restart barwaqt-api --update-env`. |
+
+When the server logs `delivered. messageId: projects/...` for every token and the phone still shows nothing, the problem is in the app, not in the API. Check these on the phone:
+
+- Notification permission is **allowed** for the app (Android 13+: Settings → Apps → Barwaqt → Notifications).
+- The notification channel used by the code exists and is not set to silent or off.
+- The app has a background handler (`onMessageReceived` / `onBackgroundMessage`) that posts the notification.
+- Battery optimisation is off for the app, and the app is not force-stopped.
+- The app is the same build that uses the `barwaqt` project.
+
+### 9. Catalog, filters and return detail
 
 The app browses the same public catalog as the web storefront, but it should let the server filter and sort instead of loading every page:
 
