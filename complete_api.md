@@ -2070,7 +2070,7 @@ Administrative vendor updates also accept `city` and `zone` text fields on PATCH
 
 All funds belong to Barwaqt's collection flow. Customer bank/JazzCash/Easypaisa transfers go to platform accounts configured by ADMIN; vendors cannot configure destinations or verify payments. COD is collected by the rider and remitted to the platform through finance remittances. Vendor settlements are separate payouts after delivery, payment reconciliation, commission and refund adjustments.
 
-Bank and wallet payments work in two ways: **manual transfer plus admin verification** (account configured here), or **online gateway** (Easypaisa or JazzCash hosted page), see Online payment gateways. No card details are collected by Barwaqt. A manual method is enabled only after an admin configures and activates the platform collection account. A gateway is enabled only after its keys exist in `server/.env` and an admin switches it on. COD remains available. CARD remains unavailable (503 at checkout).
+Bank and wallet payments work in two ways: **manual transfer plus admin verification** (account configured here), or **online gateway** (Easypaisa or JazzCash hosted page), see Online payment gateways. No card details are collected by Barwaqt. A manual method is enabled only after an admin configures and activates the platform collection account. A gateway is enabled only after its keys are saved in the admin site (or in `server/.env`) and an admin switches it on. COD remains available. CARD remains unavailable (503 at checkout).
 
 ### GET /api/v1/payments/accounts
 
@@ -2570,10 +2570,12 @@ A customer can pay the whole order total on the provider's own secure page. Barw
 
 Each wallet has two possible modes, and one mode wins:
 
-1. **Online gateway** – the gateway is switched on in Admin → Payments and all of its keys are set in `server/.env`. The order is created with `AWAITING_ONLINE`; the customer is sent to the provider page.
+1. **Online gateway** – the gateway is switched on in Admin → Payments and all of its keys are saved (in the admin site, or in `server/.env` as the fallback). The order is created with `AWAITING_ONLINE`; the customer is sent to the provider page.
 2. **Manual transfer** – the gateway is off or not configured. The order is created with `AWAITING_TRANSFER`; the customer transfers money and submits a reference, as described in Central platform payments.
 
-### Keys in server/.env
+### Keys: admin site first, server/.env as fallback
+
+The keys are saved from Admin → Payments → JazzCash / Easypaisa tab and stored in `PaymentGateway.credentials`. A key saved in the admin site wins over `server/.env`; an empty admin value falls back to the env name. The API never returns a key value, only whether it is set and where the value came from (`ADMIN` or `ENV`). Only `MODE`, the callback URL and the env fallback names stay in `server/.env`.
 
 | Variable | Used for |
 | --- | --- |
@@ -2588,7 +2590,7 @@ Each wallet has two possible modes, and one mode wins:
 | `PUBLIC_API_URL` | Used to build the callback URL (`https://api.example.com/api/v1`) |
 | `PAYMENT_CALLBACK_URL` | Optional full override of the callback URL |
 
-After you edit `.env`, run `pm2 restart barwaqt-api --update-env`. Then open Admin → Payments → Online payment gateways: each row shows its mode, the callback URL to register with the provider, every key name with `set` or `missing`, and a Turn on / Turn off button. A gateway with a missing key cannot be turned on (422).
+Keys typed in the admin site take effect at once, with no restart. Only a change to `.env` needs `pm2 restart barwaqt-api --update-env`. Admin → Payments has one tab per method (Bank transfer, JazzCash, Easypaisa). A wallet tab shows its mode, the callback URL to register with the provider, one input per key with `Saved (from admin panel)`, `Saved (from server/.env)` or `Not set`, a Save keys button and a Turn on / Turn off button. An empty input keeps the saved value. A gateway with a missing or invalid key cannot be turned on (422). Key values are never written to the audit log.
 
 Provider endpoints used (chosen by `*_MODE`):
 
@@ -2598,17 +2600,17 @@ Provider endpoints used (chosen by `*_MODE`):
 ### GET /api/v1/payments/gateways
 
 **Access:** ADMIN, FINANCE. **Body:** None.
-**Success:** 200; array of `{gateway,label,enabled,configured,mode,callbackUrl,env}`. `env` is a list of `{name,set}` and never contains key values.
+**Success:** 200; array of `{gateway,label,enabled,configured,mode,callbackUrl,callbackReady,fields}`. `fields` is a list of `{key,label,envName,secret,required,set,source}` and never contains key values. `source` is `ADMIN`, `ENV` or empty.
 
 ### PUT /api/v1/payments/gateways/:gateway
 
 **Access:** ADMIN. **gateway:** `JAZZCASH` or `EASYPAISA`.
 
 ```json
-{"enabled":true}
+{"enabled":true,"credentials":{"merchantId":"MC12345","password":"…","integritySalt":"…"}}
 ```
 
-Turns the hosted page on or off for that wallet. `enabled` boolean required, unknown fields rejected. Enabling a gateway whose keys are missing returns 422. Audited as PAYMENT_GATEWAY_UPDATED. Success: 200 `{gateway,enabled,updatedAt}`.
+Saves the keys, the on/off switch, or both. `enabled` optional boolean; `credentials` optional object of non-empty strings, with `merchantId`, `password`, `integritySalt` for JazzCash and `storeId`, `email`, `hashKey` for Easypaisa. An absent or empty key keeps the stored value, so a secret never has to be retyped. `hashKey` must be 16, 24 or 32 characters (422). Enabling a gateway whose keys are still incomplete returns 422. Audited as PAYMENT_GATEWAY_UPDATED with the key names only. Success: 200 `{gateway,enabled,keysSaved}`.
 
 ### POST /api/v1/payments/orders/:id/gateway
 
@@ -2652,7 +2654,7 @@ Auto-paid online orders follow the same fulfilment rules as verified transfers: 
 
 | Symptom | Cause |
 | --- | --- |
-| Gateway cannot be turned on (422) | A key is missing or `EASYPAISA_HASH_KEY` is not 16/24/32 characters, or no callback URL can be built |
+| Gateway cannot be turned on (422) | A required key is not set in the admin tab or `server/.env`, or the Easypaisa hash key is not 16/24/32 characters, or no callback URL can be built |
 | Checkout shows the method as unavailable | Gateway is off, not configured, or restart was skipped after the `.env` edit |
 | Provider page shows an error page | Store id, merchant id, password or hash key does not match the mode (sandbox vs live) |
 | Payment stays AWAITING_ONLINE | The provider cannot reach the callback URL, or the result went to another host; check `[gateway] callback` logs |

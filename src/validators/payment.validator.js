@@ -43,5 +43,22 @@ export const paymentQuery = page.omit({ status: true }).extend({
     .optional(),
 });
 export const gateway = z.enum(["EASYPAISA", "JAZZCASH"]);
-export const gatewayToggle = z.object({ enabled: z.boolean() }).strict();
+// Admin gateway tab: the on/off switch plus any merchant keys the admin types.
+// An empty key keeps the stored value.
+export const gatewayToggle = z
+  .object({
+    enabled: z.boolean().optional(),
+    credentials: z
+      .object({
+        merchantId: z.string().max(200).optional(),
+        password: z.string().max(200).optional(),
+        integritySalt: z.string().max(200).optional(),
+        storeId: z.string().max(200).optional(),
+        email: z.string().max(200).optional(),
+        hashKey: z.string().max(200).optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
 export const gatewayStart = z.object({ method: gateway }).strict();

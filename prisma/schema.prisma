@@ -569,6 +569,10 @@ model Payment {
 model PaymentGateway {
   gateway   String   @id
   enabled   Boolean  @default(false)
+  // Merchant keys entered in the admin site: { merchantId, password,
+  // integritySalt } for JazzCash, { storeId, email, hashKey } for Easypaisa.
+  // server/.env is only the fallback.
+  credentials Json?
   updatedAt DateTime @updatedAt
 }
 
