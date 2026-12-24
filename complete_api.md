@@ -2147,6 +2147,52 @@ ADMIN or FINANCE. No body. Returns `data: [{id, firstName, lastName, collectedMi
 
 Public. No body. Returns `{ "data": { "phone": "", "phone2": "", "email": "", "whatsapp": "" } }`. Empty values mean the contact has not been configured. Vendor Support displays these contacts with call, mail and WhatsApp links.
 
+### POST /api/v1/catalog/contact
+
+Public. Sends the storefront contact form to the support inbox and returns `{ "data": { "message": "..." } }` with status 201. Example body:
+
+```json
+{"name":"Ayesha Khan","email":"ayesha@example.com","phone":"03001234567","topic":"Order","orderNumber":"barwaqt-000123","message":"My parcel has not arrived yet."}
+```
+
+`name` 2–80 characters, `email` valid, `phone` and `orderNumber` optional strings, `topic` one of `Order`, `Payment`, `Delivery`, `Return`, `Vendor`, `Other` (default `Other`), `message` 10–3000 characters. The email goes to the support address from `PUT /api/v1/admin/support`; when that address is empty it falls back to `SMTP_USER`, then `SMTP_FROM`. The sender's email is set as `Reply-To`, so the team can answer by replying. Limited to 5 requests per 10 minutes per client. Success 201; invalid input 422; SMTP not configured 503; mail server unreachable 502 with a message that names the support address.
+
+### GET /api/v1/careers
+
+Public. No body. Returns the open job posts, newest first:
+
+```json
+[{"id":"uuid","title":"Operations Executive","department":"Operations","city":"Lahore","employmentType":"Full time","description":"...","requirements":"...","active":true,"createdAt":"2026-12-24T09:00:00.000Z"}]
+```
+
+Administrators add and edit these posts with `GET|POST|PATCH|DELETE /api/v1/admin/jobs`. Only posts with `active: true` appear here.
+
+### POST /api/v1/careers/apply
+
+Public. Sends a job application to the support inbox with the CV attached as a PDF, and returns `{ "data": { "message": "..." } }` with status 201. Example body:
+
+```json
+{"jobId":"uuid","fullName":"Ayesha Khan","email":"ayesha@example.com","phone":"03001234567","cv":{"filename":"ayesha-cv.pdf","data":"JVBERi0xLjQK..."}}
+```
+
+`jobId` is optional and must be an open post (404 when it is missing, 410 when it is closed). `fullName` 2–80 characters, `email` valid, `phone` 7–20 characters. `cv.data` is the PDF file in base64 and must be a real PDF of 5 MB or less (413 when larger, 422 when it is not a PDF). The body limit for this route is 8 MB. The email goes to the same address as the contact form, and the candidate's email is set as `Reply-To`. Limited to 5 requests per 10 minutes per client. Success 201; invalid input 422; SMTP not configured 503; mail server unreachable 502 with a message that names the support address.
+
+### GET /api/v1/admin/jobs
+
+ADMIN only. Query: `page`, `limit`, `search` (matches the title). Returns `{ items, total, page, limit }` of all job posts, active and closed.
+
+### POST /api/v1/admin/jobs
+
+ADMIN only. Body: `title` (2–120 characters, required), `department` and `city` (up to 80 characters), `employmentType` one of `Full time`, `Part time`, `Contract`, `Internship`, `description` and `requirements` (up to 5000 characters), `active` (default `true`). Records `JOB_CREATED`. Success 201 `{data: job}`.
+
+### PATCH /api/v1/admin/jobs/:id
+
+ADMIN only. Accepts any of the fields above and records `JOB_UPDATED`. Success 200 `{data: job}`; unknown id 404.
+
+### DELETE /api/v1/admin/jobs/:id
+
+ADMIN only. No body. Records `JOB_DELETED`. Success 204; unknown id 404.
+
 ### GET /api/v1/admin/support
 
 ADMIN only. No body. Returns the same contacts object.

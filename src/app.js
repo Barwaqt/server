@@ -1,6 +1,7 @@
 import { createIntegrationDocsRouter } from "./routes/integration-docs.routes.js";
 import { paymentRouter } from "./routes/payment.routes.js";
 import { uploadRouter } from "./routes/upload.routes.js";
+import { careerRouter } from "./routes/career.routes.js";
 import { deliveryRouter } from "./routes/delivery.routes.js";
 import { returnRouter } from "./routes/return.routes.js";
 import express from "express";
@@ -81,6 +82,8 @@ app.use(
 );
 app.use("/integerate/api", createIntegrationDocsRouter());
 app.use("/api/v1/uploads", uploadRouter);
+// Mounted before the shared JSON parser: a CV upload needs a larger body limit.
+app.use("/api/v1/careers", careerRouter);
 app.use(express.json({ limit: "256kb" }));
 app.get(["/", "/api/v1"], (req, res) =>
   res.json({

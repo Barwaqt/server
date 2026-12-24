@@ -244,8 +244,92 @@ export function productApproved({
   };
 }
 
+/* A storefront contact-form submission, delivered to the support inbox. */
+export function contactMessage({
+  name = "",
+  email = "",
+  phone = "",
+  topic = "General",
+  orderNumber = "",
+  message = "",
+  receivedAt = new Date(),
+} = {}) {
+  const moment = receivedAt instanceof Date ? receivedAt : new Date(receivedAt);
+  return {
+    subject: `Contact form: ${topic} — ${name || email}`,
+    ...renderEmail({
+      preview: `New ${topic.toLowerCase()} message from ${name || email}.`,
+      eyebrow: "Contact form",
+      heading: "New message from the storefront",
+      paragraphs: [
+        `${name || "A visitor"} sent a message through the Barwaqt contact page.`,
+        "Reply to this email to answer the customer directly.",
+      ],
+      details: [
+        { label: "Name", value: name || "Not given" },
+        { label: "Email", value: email },
+        ...(phone ? [{ label: "Phone", value: phone }] : []),
+        { label: "Topic", value: topic },
+        ...(orderNumber ? [{ label: "Order number", value: orderNumber }] : []),
+        { label: "Message", value: message },
+        {
+          label: "Received",
+          value: moment.toISOString().replace("T", " ").slice(0, 16) + " UTC",
+        },
+      ],
+      chips: [{ label: "Contact page" }],
+      note: "Reply within one business day. A faster answer keeps the customer rating high.",
+      footerNote: "Sent from the Barwaqt contact page.",
+    }),
+  };
+}
+
+/* A careers-page application, sent to the hiring inbox with the CV attached. */
+export function jobApplication({
+  jobTitle = "",
+  department = "",
+  city = "",
+  fullName = "",
+  email = "",
+  phone = "",
+  cvName = "",
+  receivedAt = new Date(),
+} = {}) {
+  const moment = receivedAt instanceof Date ? receivedAt : new Date(receivedAt);
+  return {
+    subject: `Job application: ${jobTitle || "General"} — ${fullName || email}`,
+    ...renderEmail({
+      preview: `${fullName || email} applied for ${jobTitle || "a role"}.`,
+      eyebrow: "Job application",
+      heading: "New candidate from the careers page",
+      paragraphs: [
+        `${fullName || "A candidate"} applied for **${jobTitle || "a role"}** through the Barwaqt careers page.`,
+        "The CV is attached to this email. Reply to it to contact the candidate directly.",
+      ],
+      details: [
+        { label: "Role", value: jobTitle || "General application" },
+        ...(department ? [{ label: "Department", value: department }] : []),
+        ...(city ? [{ label: "Location", value: city }] : []),
+        { label: "Full name", value: fullName },
+        { label: "Email", value: email },
+        { label: "Phone", value: phone },
+        ...(cvName ? [{ label: "CV file", value: cvName }] : []),
+        {
+          label: "Received",
+          value: moment.toISOString().replace("T", " ").slice(0, 16) + " UTC",
+        },
+      ],
+      chips: [{ label: "CV attached" }],
+      note: "Answer every candidate, even when the role is filled, so the Barwaqt name stays strong.",
+      footerNote: "Sent from the Barwaqt careers page.",
+    }),
+  };
+}
+
 export const templates = {
   verifyEmail,
+  contactMessage,
+  jobApplication,
   resetPassword,
   passwordChanged,
   welcome,

@@ -27,7 +27,10 @@ import {
   brand,
   brandUpdate,
   couponUpdate,
+  job,
+  jobUpdate,
 } from "../validators/management.validator.js";
+import * as careers from "../services/career.service.js";
 import { page } from "../validators/common.validator.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -146,5 +149,22 @@ adminRouter.get("/coupons", validate(page, "query"), m.coupons);
 adminRouter.post("/coupons", validate(coupon), m.createCoupon);
 adminRouter.patch("/coupons/:id", validate(couponUpdate), m.updateCoupon);
 adminRouter.delete("/coupons/:id", m.deleteCoupon);
+adminRouter.get("/jobs", validate(page, "query"), async (req, res) =>
+  res.json({ data: await careers.jobPosts(req.input.query) }),
+);
+adminRouter.post("/jobs", validate(job), async (req, res) =>
+  res
+    .status(201)
+    .json({ data: await careers.saveJobPost(req.user, null, req.input.body) }),
+);
+adminRouter.patch("/jobs/:id", validate(jobUpdate), async (req, res) =>
+  res.json({
+    data: await careers.saveJobPost(req.user, req.params.id, req.input.body),
+  }),
+);
+adminRouter.delete("/jobs/:id", async (req, res) => {
+  await careers.deleteJobPost(req.user, req.params.id);
+  res.status(204).end();
+});
 adminRouter.get("/reports", c.report);
 adminRouter.get("/audit-logs", c.audits);

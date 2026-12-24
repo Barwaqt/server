@@ -96,3 +96,37 @@ export const brand = z
 export const brandUpdate = brand
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Provide at least one field");
+export const employmentTypes = [
+  "Full time",
+  "Part time",
+  "Contract",
+  "Internship",
+];
+export const job = z
+  .object({
+    title: z.string().trim().min(2).max(120),
+    department: z.string().trim().max(80).default(""),
+    city: z.string().trim().max(80).default(""),
+    employmentType: z.enum(employmentTypes).default("Full time"),
+    description: z.string().trim().max(5000).default(""),
+    requirements: z.string().trim().max(5000).default(""),
+    active: z.boolean().default(true),
+  })
+  .strict();
+export const jobUpdate = job
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Provide at least one field");
+export const jobApplication = z
+  .object({
+    jobId: z.uuid().optional(),
+    fullName: z.string().trim().min(2).max(80),
+    email: z.email().toLowerCase(),
+    phone: z.string().trim().regex(/^[+0-9][0-9 ()-]{6,19}$/),
+    cv: z
+      .object({
+        filename: z.string().trim().min(1).max(200),
+        data: z.string().min(4).max(7000000),
+      })
+      .strict(),
+  })
+  .strict();

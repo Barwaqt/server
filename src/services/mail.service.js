@@ -3,6 +3,8 @@ import { env } from "../config/env.js";
 import { ApiError, assert } from "../utils/error.js";
 import {
   accountCreated,
+  contactMessage,
+  jobApplication,
   passwordChanged,
   resetPassword,
   verifyEmail,
@@ -40,6 +42,10 @@ async function deliver(to, message) {
       subject: message.subject,
       text: message.text,
       html: message.html,
+      // Contact-form mail is answered by replying to it, so keep the sender.
+      replyTo: message.replyTo || undefined,
+      // A careers application carries the CV, so pass the file through.
+      attachments: message.attachments || undefined,
       headers: {
         "X-Entity-Ref-ID": message.entityId || undefined,
         "Auto-Submitted": "auto-generated",
@@ -55,6 +61,36 @@ async function deliver(to, message) {
   } finally {
     mailer.close();
   }
+}
+
+/* `to` is the support inbox: the configured support address, or the sender
+   address when support has not been configured yet. */
+export async function sendContactEmail(to, message) {
+  assert(
+    mailReady(),
+    503,
+    "The contact form is not available right now. Please email us directly.",
+  );
+  await deliver(to, {
+    ...contactMessage(message),
+    replyTo: message.email || undefined,
+    entityId: `contact:${message.email}:${Date.now()}`,
+  });
+}
+
+/* Sends a careers-page application to the hiring inbox with the CV attached. */
+export async function sendApplicationEmail(to, application, file) {
+  assert(
+    mailReady(),
+    503,
+    "The careers form is not available right now. Please email us directly.",
+  );
+  await deliver(to, {
+    ...jobApplication(application),
+    replyTo: application.email || undefined,
+    attachments: [{ ...file, contentDisposition: "attachment" }],
+    entityId: `job-application:${application.email}:${Date.now()}`,
+  });
 }
 
 export async function sendResetEmail(email, url, { name = "" } = {}) {

@@ -21,6 +21,7 @@
     "format:check": "prettier --check \"src/**/*.js\" \"prisma/*.js\" \"tests/*.js\" \"scripts/*.js\"",
     "db:seed:catalog": "node prisma/seed-catalog.js",
     "db:seed:brands": "node prisma/seed-brands.js",
+    "db:seed:jobs": "node prisma/seed-jobs.js",
     "emails:verify-staff": "node scripts/verify-staff-emails.js"
   },
   "dependencies": {
