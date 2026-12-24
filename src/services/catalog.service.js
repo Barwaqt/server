@@ -575,7 +575,51 @@ export async function vendors(q) {
     }),
     db.vendor.count({ where }),
   ]);
-  return { items, total, page: q.page, limit: q.limit };
+  // Each store card shows a rating and a product count, so both are read for
+  // the stores on this page only.
+  const ids = items.map((vendor) => vendor.id);
+  const [counts, reviews] = ids.length
+    ? await Promise.all([
+        db.product.groupBy({
+          by: ["vendorId"],
+          where: {
+            vendorId: { in: ids },
+            active: true,
+            reviewStatus: "APPROVED",
+          },
+          _count: { _all: true },
+        }),
+        db.review.findMany({
+          where: { product: { vendorId: { in: ids } } },
+          select: { rating: true, product: { select: { vendorId: true } } },
+        }),
+      ])
+    : [[], []];
+  const productCount = new Map(
+    counts.map((row) => [row.vendorId, row._count._all]),
+  );
+  const ratingSum = new Map();
+  const reviewCount = new Map();
+  for (const row of reviews) {
+    const id = row.product.vendorId;
+    ratingSum.set(id, (ratingSum.get(id) || 0) + row.rating);
+    reviewCount.set(id, (reviewCount.get(id) || 0) + 1);
+  }
+  return {
+    items: items.map((vendor) => {
+      const count = reviewCount.get(vendor.id) || 0;
+      const average = count ? (ratingSum.get(vendor.id) || 0) / count : 0;
+      return {
+        ...vendor,
+        rating: Math.round(average * 10) / 10,
+        reviewCount: count,
+        productCount: productCount.get(vendor.id) || 0,
+      };
+    }),
+    total,
+    page: q.page,
+    limit: q.limit,
+  };
 }
 const topVendorSelect = {
   ...publicVendor,
