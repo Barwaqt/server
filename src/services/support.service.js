@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { db, transaction } from "../config/database.js";
+import { env } from "../config/env.js";
 const phone = z.union([
   z.literal(""),
   z
@@ -18,6 +19,14 @@ export const supportInput = z
 export async function getSupport() {
   const row = await db.storefrontPage.findUnique({ where: { key: "support" } });
   return row?.content || { phone: "", phone2: "", whatsapp: "", email: "" };
+}
+/* The inbox that receives storefront contact messages and job applications.
+   SMTP_USER is the official sending account, so it wins over the support email
+   set in the admin panel. The sender address is the last fallback, so a message
+   is never dropped. */
+export async function inboxAddress() {
+  const support = await getSupport();
+  return env.SMTP_USER || support.email || env.SMTP_FROM;
 }
 export async function saveSupport(user, input) {
   return transaction(async (tx) => {

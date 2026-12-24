@@ -2155,7 +2155,7 @@ Public. Sends the storefront contact form to the support inbox and returns `{ "d
 {"name":"Ayesha Khan","email":"ayesha@example.com","phone":"03001234567","topic":"Order","orderNumber":"barwaqt-000123","message":"My parcel has not arrived yet."}
 ```
 
-`name` 2–80 characters, `email` valid, `phone` and `orderNumber` optional strings, `topic` one of `Order`, `Payment`, `Delivery`, `Return`, `Vendor`, `Other` (default `Other`), `message` 10–3000 characters. The email goes to the support address from `PUT /api/v1/admin/support`; when that address is empty it falls back to `SMTP_USER`, then `SMTP_FROM`. The sender's email is set as `Reply-To`, so the team can answer by replying. Limited to 5 requests per 10 minutes per client. Success 201; invalid input 422; SMTP not configured 503; mail server unreachable 502 with a message that names the support address.
+`name` 2–80 characters, `email` valid, `phone` and `orderNumber` optional strings, `topic` one of `Order`, `Payment`, `Delivery`, `Return`, `Vendor`, `Other` (default `Other`), `message` 10–3000 characters. The email goes to `SMTP_USER`, the official sending account; when that is empty it falls back to the support address from `PUT /api/v1/admin/support`, then `SMTP_FROM`. The sender's email is set as `Reply-To`, so the team can answer by replying. Limited to 5 requests per 10 minutes per client. Success 201; invalid input 422; SMTP not configured 503; mail server unreachable 502 with a message that names the support address.
 
 ### GET /api/v1/careers
 

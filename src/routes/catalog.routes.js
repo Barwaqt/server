@@ -1,5 +1,5 @@
 import { rateLimit } from "express-rate-limit";
-import { getSupport } from "../services/support.service.js";
+import { getSupport, inboxAddress } from "../services/support.service.js";
 import { sendContactEmail } from "../services/mail.service.js";
 import { ApiError } from "../utils/error.js";
 import { recordSearch } from "../services/search.service.js";
@@ -9,7 +9,6 @@ import { Router } from "express";
 import * as c from "../controllers/catalog.controller.js";
 import { validate } from "../middlewares/validate.middleware.js";
 import { page } from "../validators/common.validator.js";
-import { env } from "../config/env.js";
 export const catalogRouter = Router();
 const slug = z.string().regex(/^[a-z0-9-]{1,180}$/);
 catalogRouter.param("id", (req, res, next, value) => {
@@ -26,7 +25,7 @@ catalogRouter.get("/support", async (req, res) => {
   res.json({ data: await getSupport() });
 });
 // Storefront contact form. Public by design, so the route is rate limited and the
-// message only goes to the support inbox configured in settings.
+// message only goes to the support inbox.
 const contactMessage = z
   .object({
     name: z.string().trim().min(2).max(80),
@@ -50,10 +49,9 @@ catalogRouter.post(
   validate(contactMessage),
   async (req, res) => {
     const input = req.input.body;
-    const support = await getSupport();
-    // Fall back to the sender address when support is not configured, so the
-    // message still reaches someone instead of being dropped.
-    const inbox = support.email || env.SMTP_USER || env.SMTP_FROM;
+    // The official sender account wins, then the support address in settings,
+    // so the message still reaches someone instead of being dropped.
+    const inbox = await inboxAddress();
     try {
       await sendContactEmail(inbox, input);
     } catch {
